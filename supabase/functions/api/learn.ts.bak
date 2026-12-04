@@ -1,0 +1,2400 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireInstitutionAccess } from "../_shared/authorization.ts";
+import type { ApiContext } from "./router.ts";
+import { handleLearnLiveRoute } from "./learn-live.ts";
+
+
+type JsonObject = Record<string, unknown>;
+type ScopeKind = "institution" | "workspace";
+
+type ProductScope = {
+  kind: ScopeKind;
+  id: string;
+  role: string;
+  roles: string[];
+  isStaff: boolean;
+};
+
+type SupabaseClient = ReturnType<typeof getClient>;
+
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const STAFF_ROLES = [
+  "super_admin",
+  "institution_admin",
+  "teacher",
+  "owner",
+  "admin",
+  "instructor",
+];
+
+const INSTITUTION_LEARN_ROLES = [
+  ...STAFF_ROLES,
+  "student",
+];
+
+const WORKSPACE_STAFF_ROLES = [
+  "owner",
+  "admin",
+  "instructor",
+];
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function success(data: unknown, status = 200): Response {
+  return json({ success: true, data }, status);
+}
+
+function failure(
+  message: string,
+  status = 400,
+  code = "REQUEST_FAILED",
+): Response {
+  return json({
+    success: false,
+    error: {
+      code,
+      message,
+    },
+  }, status);
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID.test(value);
+}
+
+function isRecord(value: unknown): value is JsonObject {
+  return typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value);
+}
+
+function isText(value: unknown, max = 5000): value is string {
+  return typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= max;
+}
+
+function optionalText(value: unknown, max = 5000): boolean {
+  return value === undefined ||
+    value === null ||
+    (typeof value === "string" && value.length <= max);
+}
+
+function optionalBoolean(value: unknown): boolean {
+  return value === undefined || typeof value === "boolean";
+}
+
+function optionalNonNegativeNumber(value: unknown): boolean {
+  return value === undefined ||
+    value === null ||
+    (
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      value >= 0
+    );
+}
+
+function normalizePath(pathname: string): string {
+  let path = pathname.replace(/^\/functions\/v1\/api/, "");
+  path = path.replace(/\/+$/, "");
+  return path || "/";
+}
+
+async function readBody(
+  req: Request,
+): Promise<JsonObject | null> {
+  try {
+    const value: unknown = await req.json();
+    return isRecord(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function getClient(req: Request) {
+  const url = Deno.env.get("SUPABASE_URL");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const authorization = req.headers.get("Authorization");
+
+  if (!url || !anonKey) {
+    throw new Error("Supabase environment is not configured.");
+  }
+
+  if (!authorization?.startsWith("Bearer ")) {
+    throw new Error("Authorization header is required.");
+  }
+
+  return createClient(url, anonKey, {
+    global: {
+      headers: {
+        Authorization: authorization,
+      },
+    },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
+function getAdminClient() {
+  const url = Deno.env.get("SUPABASE_URL");
+  const rawKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+
+  if (!url || !rawKeys) {
+    throw new Error("Supabase service configuration is missing.");
+  }
+
+  let keys: Record<string, string>;
+
+  try {
+    keys = JSON.parse(rawKeys) as Record<string, string>;
+  } catch {
+    throw new Error("Supabase secret-key configuration is invalid.");
+  }
+
+  const key = keys.default;
+
+  if (!key) {
+    throw new Error("Supabase default secret key is missing.");
+  }
+
+  return createClient(url, key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
+function roleNames(rows: unknown[]): string[] {
+  return rows.map((row) => {
+    if (!isRecord(row)) return "";
+
+    const relation = row.roles;
+
+    if (Array.isArray(relation)) {
+      const item = relation[0];
+
+      return isRecord(item) && typeof item.name === "string"
+        ? item.name
+        : "";
+    }
+
+    return isRecord(relation) && typeof relation.name === "string"
+      ? relation.name
+      : "";
+  }).filter(Boolean);
+}
+
+/**
+ * Resolve and authorize either:
+ *
+ * 1. An institution portal context.
+ * 2. An independent ARQLIQUE Learn workspace.
+ *
+ * The role always comes from the database, never from the request body.
+ */
+async function resolveScope(
+  context: ApiContext,
+  supabase: SupabaseClient,
+  url: URL,
+  body?: JsonObject,
+): Promise<ProductScope | Response> {
+  const workspaceId =
+    url.searchParams.get("workspace_id") ??
+    body?.workspace_id;
+
+  const institutionId =
+    url.searchParams.get("institution_id") ??
+    body?.institution_id;
+
+  const admin = getAdminClient();
+
+  if (workspaceId !== undefined && workspaceId !== null) {
+    if (!isUuid(workspaceId)) {
+      return failure(
+        "A valid workspace_id is required.",
+        400,
+        "INVALID_WORKSPACE",
+      );
+    }
+
+    const { data: workspace, error: workspaceError } =
+      await admin
+        .from("product_workspaces")
+        .select("id, product, workspace_type, status")
+        .eq("id", workspaceId)
+        .eq("product", "learn")
+        .eq("status", "active")
+        .maybeSingle();
+
+    if (workspaceError) {
+      throw new Error("Unable to verify the Learn workspace.");
+    }
+
+    if (!workspace) {
+      return failure(
+        "Learn workspace not found or unavailable.",
+        404,
+        "WORKSPACE_NOT_FOUND",
+      );
+    }
+
+    const { data: membership, error: membershipError } =
+      await admin
+        .from("product_workspace_members")
+        .select("id, role, status")
+        .eq("workspace_id", workspaceId)
+        .eq("user_id", context.user.id)
+        .eq("status", "active")
+        .maybeSingle();
+
+    if (membershipError) {
+      throw new Error("Unable to verify Learn workspace membership.");
+    }
+
+    if (!membership) {
+      return failure(
+        "You do not have active access to this Learn workspace.",
+        403,
+        "WORKSPACE_ACCESS_DENIED",
+      );
+    }
+
+    const role = String(membership.role);
+    const isStaff = WORKSPACE_STAFF_ROLES.includes(role);
+
+    if (
+      !isStaff &&
+      !["learner", "student", "member"].includes(role)
+    ) {
+      return failure(
+        "Your Learn workspace role does not permit product access.",
+        403,
+        "ROLE_NOT_ALLOWED",
+      );
+    }
+
+    return {
+      kind: "workspace",
+      id: workspaceId,
+      role,
+      roles: [role],
+      isStaff,
+    };
+  }
+
+  if (!isUuid(institutionId)) {
+    return failure(
+      "Provide a valid workspace_id or institution_id.",
+      400,
+      "SCOPE_REQUIRED",
+    );
+  }
+
+  await requireInstitutionAccess(
+    context.user.id,
+    institutionId,
+  );
+
+  const { data: memberships, error: roleError } =
+    await admin
+      .from("user_roles")
+      .select("id, roles!inner(name)")
+      .eq("user_id", context.user.id)
+      .eq("institution_id", institutionId);
+
+  if (roleError) {
+    throw new Error(
+      "Unable to verify institutional Learn permissions.",
+    );
+  }
+
+  const roles = roleNames(memberships ?? []);
+
+  const allowed = roles.filter((role) =>
+    INSTITUTION_LEARN_ROLES.includes(role)
+  );
+
+  if (!allowed.length) {
+    return failure(
+      "You are not authorised to use Learn in this institution.",
+      403,
+      "ROLE_NOT_ALLOWED",
+    );
+  }
+
+  const isStaff = allowed.some((role) =>
+    STAFF_ROLES.includes(role)
+  );
+
+  return {
+    kind: "institution",
+    id: institutionId,
+    role: allowed[0],
+    roles: allowed,
+    isStaff,
+  };
+}
+
+function scopeColumn(
+  scope: ProductScope,
+): "institution_id" | "workspace_id" {
+  return scope.kind === "institution"
+    ? "institution_id"
+    : "workspace_id";
+}
+
+function applyScope<T>(
+  query: T,
+  scope: ProductScope,
+): T {
+  return (query as any)
+    .eq(scopeColumn(scope), scope.id) as T;
+}
+
+function scopeInsert(
+  scope: ProductScope,
+): Record<string, string | null> {
+  return scope.kind === "institution"
+    ? {
+      institution_id: scope.id,
+      workspace_id: null,
+    }
+    : {
+      institution_id: null,
+      workspace_id: scope.id,
+    };
+}
+
+function databaseError(
+  error: { code?: string; message?: string },
+): Response {
+  console.error("[Learn API] Database operation failed:", {
+    code: error.code,
+    message: error.message,
+  });
+
+  if (error.code === "23505") {
+    return failure(
+      "A record with these details already exists.",
+      409,
+      "DUPLICATE_RECORD",
+    );
+  }
+
+  if (error.code === "23503") {
+    return failure(
+      "A referenced record does not exist or is invalid.",
+      400,
+      "INVALID_RELATIONSHIP",
+    );
+  }
+
+  if (error.code === "23514" || error.code === "22P02") {
+    return failure(
+      "The supplied data is invalid.",
+      400,
+      "INVALID_DATA",
+    );
+  }
+
+  if (error.code === "42501") {
+    return failure(
+      "You are not authorised to perform this operation.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+
+  return failure(
+    "Unable to complete the Learn request.",
+    500,
+    "DATABASE_ERROR",
+  );
+}
+
+function requireStaff(
+  scope: ProductScope,
+): Response | null {
+  return scope.isStaff
+    ? null
+    : failure(
+      "Only workspace owners, administrators and instructors can manage Learn content.",
+      403,
+      "STAFF_REQUIRED",
+    );
+}
+
+async function createWorkspace(
+  context: ApiContext,
+  req: Request,
+): Promise<Response> {
+  const body = await readBody(req);
+
+  if (!body) {
+    return failure("A valid JSON body is required.");
+  }
+
+  const workspaceType = body.workspace_type;
+
+  if (
+    workspaceType !== "personal" &&
+    workspaceType !== "organisation"
+  ) {
+    return failure(
+      "workspace_type must be personal or organisation.",
+    );
+  }
+
+  if (!isText(body.name, 120)) {
+    return failure(
+      "Workspace name is required and must not exceed 120 characters.",
+    );
+  }
+
+  if (
+    workspaceType === "personal" &&
+    body.organisation_name !== undefined
+  ) {
+    return failure(
+      "A personal workspace cannot have an organisation_name.",
+    );
+  }
+
+  const admin = getAdminClient();
+
+  const { data: workspace, error } = await admin
+    .from("product_workspaces")
+    .insert({
+      product: "learn",
+      workspace_type: workspaceType,
+      name: body.name.trim(),
+      owner_user_id: context.user.id,
+      created_by: context.user.id,
+      metadata:
+        workspaceType === "organisation" &&
+          typeof body.organisation_name === "string"
+          ? {
+            organisation_name: body.organisation_name.trim(),
+          }
+          : {},
+      status: "active",
+    })
+    .select(
+      "id, product, workspace_type, name, status, created_at",
+    )
+    .single();
+
+  if (error || !workspace) {
+    return error
+      ? databaseError(error)
+      : failure("Unable to create the Learn workspace.", 500);
+  }
+
+  const { error: memberError } = await admin
+    .from("product_workspace_members")
+    .insert({
+      workspace_id: workspace.id,
+      user_id: context.user.id,
+      role: "owner",
+      status: "active",
+      invited_by: context.user.id,
+      joined_at: new Date().toISOString(),
+    });
+
+  if (memberError) {
+    await admin
+      .from("product_workspaces")
+      .delete()
+      .eq("id", workspace.id);
+
+    return databaseError(memberError);
+  }
+
+  return success(workspace, 201);
+}
+
+async function manageWorkspaceMembers(
+  context: ApiContext,
+  workspaceId: string,
+  req: Request,
+  method: string,
+): Promise<Response> {
+  if (!isUuid(workspaceId)) {
+    return failure("Invalid workspace ID.");
+  }
+
+  const admin = getAdminClient();
+
+  const { data: workspace, error: workspaceError } =
+    await admin
+      .from("product_workspaces")
+      .select("id, product")
+      .eq("id", workspaceId)
+      .eq("product", "learn")
+      .maybeSingle();
+
+  if (workspaceError) return databaseError(workspaceError);
+
+  if (!workspace) {
+    return failure("Learn workspace not found.", 404);
+  }
+
+  const { data: callerMembership, error: callerError } =
+    await admin
+      .from("product_workspace_members")
+      .select("role, status")
+      .eq("workspace_id", workspaceId)
+      .eq("user_id", context.user.id)
+      .eq("status", "active")
+      .maybeSingle();
+
+  if (callerError) return databaseError(callerError);
+
+  if (
+    !callerMembership ||
+    !["owner", "admin"].includes(callerMembership.role)
+  ) {
+    return failure(
+      "Workspace owner or administrator access is required.",
+      403,
+    );
+  }
+
+  if (method === "GET") {
+    const { data, error } = await admin
+      .from("product_workspace_members")
+      .select(
+        "id, user_id, role, status, joined_at, created_at",
+      )
+      .eq("workspace_id", workspaceId)
+      .order("created_at", { ascending: true });
+
+    if (error) return databaseError(error);
+
+    return success(data ?? []);
+  }
+
+  const body = await readBody(req);
+
+  if (!body) {
+    return failure("A valid JSON body is required.");
+  }
+
+  if (!isUuid(body.user_id)) {
+    return failure(
+      "A valid user_id is required. The user must already have an ARQLIQUE account.",
+    );
+  }
+
+  const role = body.role;
+
+  if (
+    role !== "admin" &&
+    role !== "instructor" &&
+    role !== "learner"
+  ) {
+    return failure(
+      "Learn member role must be admin, instructor or learner.",
+    );
+  }
+
+  const { data, error } = await admin
+    .from("product_workspace_members")
+    .upsert({
+      workspace_id: workspaceId,
+      user_id: body.user_id,
+      role,
+      status: "active",
+      invited_by: context.user.id,
+      joined_at: new Date().toISOString(),
+    }, {
+      onConflict: "workspace_id,user_id",
+    })
+    .select("id, user_id, role, status, joined_at")
+    .single();
+
+  if (error) return databaseError(error);
+
+  return success(data, 201);
+}
+
+async function listWorkspaces(
+  context: ApiContext,
+): Promise<Response> {
+  const admin = getAdminClient();
+
+  const { data: memberships, error } = await admin
+    .from("product_workspace_members")
+    .select(
+      "role, status, product_workspaces!inner(id, product, workspace_type, name, status, created_at)",
+    )
+    .eq("user_id", context.user.id)
+    .eq("status", "active")
+    .eq("product_workspaces.product", "learn");
+
+  if (error) return databaseError(error);
+
+  return success(
+    (memberships ?? [])
+      .map((item: any) => ({
+        ...item.product_workspaces,
+        role: item.role,
+      }))
+      .filter((item: any) => item.status === "active"),
+  );
+}
+
+async function getCourse(
+  supabase: SupabaseClient,
+  courseId: string,
+  scope: ProductScope,
+) {
+  let query: any = supabase
+    .from("learn_courses")
+    .select("*")
+    .eq("id", courseId);
+
+  query = applyScope(query, scope);
+
+  return await query.maybeSingle();
+}
+
+async function getModuleCourse(
+  supabase: SupabaseClient,
+  moduleId: string,
+  scope: ProductScope,
+) {
+  const { data: module, error } = await supabase
+    .from("learn_course_modules")
+    .select("id, course_id, is_active")
+    .eq("id", moduleId)
+    .maybeSingle();
+
+  if (error || !module) {
+    return {
+      module: null,
+      course: null,
+      error,
+    };
+  }
+
+  const result = await getCourse(
+    supabase,
+    module.course_id,
+    scope,
+  );
+
+  return {
+    module,
+    course: result.data,
+    error: result.error,
+  };
+}
+
+async function getLessonCourse(
+  supabase: SupabaseClient,
+  lessonId: string,
+  scope: ProductScope,
+) {
+  const { data: lesson, error } = await supabase
+    .from("learn_lessons")
+    .select("id, module_id, is_active")
+    .eq("id", lessonId)
+    .maybeSingle();
+
+  if (error || !lesson) {
+    return {
+      lesson: null,
+      module: null,
+      course: null,
+      error,
+    };
+  }
+
+  const result = await getModuleCourse(
+    supabase,
+    lesson.module_id,
+    scope,
+  );
+
+  return {
+    lesson,
+    module: result.module,
+    course: result.course,
+    error: result.error,
+  };
+}
+
+function courseVisible(
+  course: Record<string, unknown>,
+  scope: ProductScope,
+): boolean {
+  return scope.isStaff ||
+    (
+      course.status === "published" &&
+      course.is_active === true
+    );
+}
+
+async function handleCourses(
+  context: ApiContext,
+  supabase: SupabaseClient,
+  method: string,
+  url: URL,
+  recordId?: string,
+): Promise<Response> {
+  const scopeResult = await resolveScope(
+    context,
+    supabase,
+    url,
+  );
+
+  if (scopeResult instanceof Response) return scopeResult;
+
+  const scope = scopeResult;
+
+  if (recordId) {
+    if (!isUuid(recordId)) {
+      return failure("Invalid course ID.");
+    }
+
+    if (method === "GET") {
+      const { data, error } = await getCourse(
+        supabase,
+        recordId,
+        scope,
+      );
+
+      if (error) return databaseError(error);
+
+      if (!data || !courseVisible(data, scope)) {
+        return failure("Course not found.", 404);
+      }
+
+      return success(data);
+    }
+
+    if (method === "PATCH") {
+      const staffError = requireStaff(scope);
+
+      if (staffError) return staffError;
+
+      const body = await readBody(context.req);
+
+      if (!body) {
+        return failure("A valid JSON body is required.");
+      }
+
+      const allowed = [
+        "title",
+        "code",
+        "description",
+        "course_type",
+        "status",
+        "thumbnail_url",
+        "estimated_duration_minutes",
+        "is_public",
+        "is_active",
+        "academic_subject_id",
+        "academic_level_id",
+        "campus_id",
+      ];
+
+      const updates: JsonObject = {};
+
+      for (const field of allowed) {
+        if (field in body) updates[field] = body[field];
+      }
+
+      if (!Object.keys(updates).length) {
+        return failure(
+          "No editable course fields were supplied.",
+        );
+      }
+
+      if (
+        "title" in updates &&
+        !isText(updates.title, 240)
+      ) {
+        return failure(
+          "Course title must be a non-empty string no longer than 240 characters.",
+        );
+      }
+
+      if (
+        ![
+          "code",
+          "description",
+          "course_type",
+          "status",
+          "thumbnail_url",
+        ].every((field) => optionalText(body[field], 5000))
+      ) {
+        return failure("Invalid course text field.");
+      }
+
+      if (
+        !optionalBoolean(body.is_public) ||
+        !optionalBoolean(body.is_active) ||
+        !optionalNonNegativeNumber(
+          body.estimated_duration_minutes,
+        )
+      ) {
+        return failure("Invalid course field value.");
+      }
+
+      for (const field of [
+        "campus_id",
+        "academic_subject_id",
+        "academic_level_id",
+      ]) {
+        if (
+          field in body &&
+          body[field] !== null &&
+          !isUuid(body[field])
+        ) {
+          return failure(`Invalid ${field}.`);
+        }
+      }
+
+      if (typeof updates.title === "string") {
+        updates.title = updates.title.trim();
+      }
+
+      updates.updated_at = new Date().toISOString();
+
+      let query: any = supabase
+        .from("learn_courses")
+        .update(updates)
+        .eq("id", recordId);
+
+      query = applyScope(query, scope);
+
+      const { data, error } = await query
+        .select("*")
+        .maybeSingle();
+
+      if (error) return databaseError(error);
+
+      if (!data) {
+        return failure("Course not found.", 404);
+      }
+
+      return success(data);
+    }
+
+    return failure("Method not allowed.", 405);
+  }
+
+  if (method === "GET") {
+    let query: any = supabase
+      .from("learn_courses")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    query = applyScope(query, scope);
+
+    const status = url.searchParams.get("status");
+
+    if (!scope.isStaff) {
+      query = query
+        .eq("status", "published")
+        .eq("is_active", true);
+    } else if (status) {
+      query = query.eq("status", status);
+    }
+
+    const { data, error } = await query;
+
+    if (error) return databaseError(error);
+
+    return success(data ?? []);
+  }
+
+  if (method === "POST") {
+    const staffError = requireStaff(scope);
+
+    if (staffError) return staffError;
+
+    const body = await readBody(context.req);
+
+    if (!body) {
+      return failure("A valid JSON body is required.");
+    }
+
+    if (!isText(body.title, 240)) {
+      return failure("Course title is required.");
+    }
+
+    if (
+      ![
+        "code",
+        "description",
+        "course_type",
+        "status",
+        "thumbnail_url",
+      ].every((field) => optionalText(body[field], 5000))
+    ) {
+      return failure("Invalid course text field.");
+    }
+
+    if (
+      !optionalBoolean(body.is_public) ||
+      !optionalBoolean(body.is_active) ||
+      !optionalNonNegativeNumber(
+        body.estimated_duration_minutes,
+      )
+    ) {
+      return failure("Invalid course field value.");
+    }
+
+    for (const field of [
+      "campus_id",
+      "academic_subject_id",
+      "academic_level_id",
+    ]) {
+      if (
+        body[field] !== undefined &&
+        body[field] !== null &&
+        !isUuid(body[field])
+      ) {
+        return failure(`Invalid ${field}.`);
+      }
+    }
+
+    const payload = {
+      ...scopeInsert(scope),
+      campus_id: body.campus_id ?? null,
+      academic_subject_id: body.academic_subject_id ?? null,
+      academic_level_id: body.academic_level_id ?? null,
+      created_by: context.user.id,
+      title: body.title.trim(),
+      code: body.code ?? null,
+      description: body.description ?? null,
+      course_type: body.course_type ?? "course",
+      status: body.status ?? "draft",
+      thumbnail_url: body.thumbnail_url ?? null,
+      estimated_duration_minutes:
+        body.estimated_duration_minutes ?? null,
+      is_public: body.is_public ?? false,
+      is_active: body.is_active ?? true,
+    };
+
+    const { data, error } = await supabase
+      .from("learn_courses")
+      .insert(payload)
+      .select("*")
+      .single();
+
+    if (error) return databaseError(error);
+
+    return success(data, 201);
+  }
+
+  return failure("Method not allowed.", 405);
+}
+
+async function handleModules(
+  context: ApiContext,
+  supabase: SupabaseClient,
+  method: string,
+  url: URL,
+  recordId?: string,
+): Promise<Response> {
+  const scopeResult = await resolveScope(
+    context,
+    supabase,
+    url,
+  );
+
+  if (scopeResult instanceof Response) return scopeResult;
+
+  const scope = scopeResult;
+
+  if (recordId) {
+    if (!isUuid(recordId)) {
+      return failure("Invalid module ID.");
+    }
+
+    const parent = await getModuleCourse(
+      supabase,
+      recordId,
+      scope,
+    );
+
+    if (parent.error) return databaseError(parent.error);
+
+    if (
+      !parent.module ||
+      !parent.course ||
+      !courseVisible(parent.course, scope)
+    ) {
+      return failure("Module not found.", 404);
+    }
+
+    if (method === "GET") {
+      if (!scope.isStaff && parent.module.is_active !== true) {
+        return failure("Module not found.", 404);
+      }
+
+      const { data, error } = await supabase
+        .from("learn_course_modules")
+        .select("*")
+        .eq("id", recordId)
+        .maybeSingle();
+
+      if (error) return databaseError(error);
+
+      return data
+        ? success(data)
+        : failure("Module not found.", 404);
+    }
+
+    if (method === "PATCH") {
+      const staffError = requireStaff(scope);
+
+      if (staffError) return staffError;
+
+      const body = await readBody(context.req);
+
+      if (!body) {
+        return failure("A valid JSON body is required.");
+      }
+
+      const updates: JsonObject = {};
+
+      for (const field of [
+        "title",
+        "description",
+        "module_order",
+        "is_active",
+      ]) {
+        if (field in body) updates[field] = body[field];
+      }
+
+      if (!Object.keys(updates).length) {
+        return failure(
+          "No editable module fields were supplied.",
+        );
+      }
+
+      if (
+        "title" in updates &&
+        !isText(updates.title, 240)
+      ) {
+        return failure("Module title is required.");
+      }
+
+      if (
+        !optionalText(body.description, 5000) ||
+        !optionalBoolean(body.is_active)
+      ) {
+        return failure("Invalid module field value.");
+      }
+
+      if (
+        "module_order" in body &&
+        (
+          !Number.isInteger(body.module_order) ||
+          Number(body.module_order) < 1
+        )
+      ) {
+        return failure(
+          "module_order must be a positive integer.",
+        );
+      }
+
+      if (typeof updates.title === "string") {
+        updates.title = updates.title.trim();
+      }
+
+      updates.updated_at = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from("learn_course_modules")
+        .update(updates)
+        .eq("id", recordId)
+        .select("*")
+        .maybeSingle();
+
+      if (error) return databaseError(error);
+
+      return data
+        ? success(data)
+        : failure("Module not found.", 404);
+    }
+
+    return failure("Method not allowed.", 405);
+  }
+
+  const courseId = url.searchParams.get("course_id");
+
+  if (!isUuid(courseId)) {
+    return failure("A valid course_id is required.");
+  }
+
+  const courseResult = await getCourse(
+    supabase,
+    courseId,
+    scope,
+  );
+
+  if (courseResult.error) {
+    return databaseError(courseResult.error);
+  }
+
+  if (
+    !courseResult.data ||
+    !courseVisible(courseResult.data, scope)
+  ) {
+    return failure("Course not found.", 404);
+  }
+
+  if (method === "GET") {
+    let query: any = supabase
+      .from("learn_course_modules")
+      .select("*")
+      .eq("course_id", courseId)
+      .order("module_order", { ascending: true });
+
+    if (!scope.isStaff) {
+      query = query.eq("is_active", true);
+    }
+
+    const { data, error } = await query;
+
+    if (error) return databaseError(error);
+
+    return success(data ?? []);
+  }
+
+  if (method === "POST") {
+    const staffError = requireStaff(scope);
+
+    if (staffError) return staffError;
+
+    const body = await readBody(context.req);
+
+    if (!body) {
+      return failure("A valid JSON body is required.");
+    }
+
+    if (!isText(body.title, 240)) {
+      return failure("Module title is required.");
+    }
+
+    if (
+      !optionalText(body.description, 5000) ||
+      !optionalBoolean(body.is_active)
+    ) {
+      return failure("Invalid module field value.");
+    }
+
+    if (
+      body.module_order !== undefined &&
+      (
+        !Number.isInteger(body.module_order) ||
+        Number(body.module_order) < 1
+      )
+    ) {
+      return failure(
+        "module_order must be a positive integer.",
+      );
+    }
+
+    const { data, error } = await supabase
+      .from("learn_course_modules")
+      .insert({
+        course_id: courseId,
+        title: body.title.trim(),
+        description: body.description ?? null,
+        module_order: body.module_order ?? 1,
+        is_active: body.is_active ?? true,
+      })
+      .select("*")
+      .single();
+
+    if (error) return databaseError(error);
+
+    return success(data, 201);
+  }
+
+  return failure("Method not allowed.", 405);
+}
+
+async function handleLessons(
+  context: ApiContext,
+  supabase: SupabaseClient,
+  method: string,
+  url: URL,
+  recordId?: string,
+): Promise<Response> {
+  const scopeResult = await resolveScope(
+    context,
+    supabase,
+    url,
+  );
+
+  if (scopeResult instanceof Response) return scopeResult;
+
+  const scope = scopeResult;
+
+  if (recordId) {
+    if (!isUuid(recordId)) {
+      return failure("Invalid lesson ID.");
+    }
+
+    const parent = await getLessonCourse(
+      supabase,
+      recordId,
+      scope,
+    );
+
+    if (parent.error) return databaseError(parent.error);
+
+    if (
+      !parent.lesson ||
+      !parent.module ||
+      !parent.course ||
+      !courseVisible(parent.course, scope)
+    ) {
+      return failure("Lesson not found.", 404);
+    }
+
+    if (method === "GET") {
+      if (
+        !scope.isStaff &&
+        (
+          parent.module.is_active !== true ||
+          parent.lesson.is_active !== true
+        )
+      ) {
+        return failure("Lesson not found.", 404);
+      }
+
+      const { data, error } = await supabase
+        .from("learn_lessons")
+        .select("*")
+        .eq("id", recordId)
+        .maybeSingle();
+
+      if (error) return databaseError(error);
+
+      return data
+        ? success(data)
+        : failure("Lesson not found.", 404);
+    }
+
+    if (method === "PATCH") {
+      const staffError = requireStaff(scope);
+
+      if (staffError) return staffError;
+
+      const body = await readBody(context.req);
+
+      if (!body) {
+        return failure("A valid JSON body is required.");
+      }
+
+      const fields = [
+        "title",
+        "description",
+        "lesson_type",
+        "lesson_order",
+        "content",
+        "video_url",
+        "estimated_duration_minutes",
+        "is_preview",
+        "is_required",
+        "is_active",
+      ];
+
+      const updates: JsonObject = {};
+
+      for (const field of fields) {
+        if (field in body) updates[field] = body[field];
+      }
+
+      if (!Object.keys(updates).length) {
+        return failure(
+          "No editable lesson fields were supplied.",
+        );
+      }
+
+      if (
+        "title" in updates &&
+        !isText(updates.title, 240)
+      ) {
+        return failure("Lesson title is required.");
+      }
+
+      for (const field of [
+        "description",
+        "lesson_type",
+        "content",
+        "video_url",
+      ]) {
+        if (!optionalText(body[field], 20000)) {
+          return failure(`Invalid ${field}.`);
+        }
+      }
+
+      if (
+        "lesson_order" in body &&
+        (
+          !Number.isInteger(body.lesson_order) ||
+          Number(body.lesson_order) < 1
+        )
+      ) {
+        return failure(
+          "lesson_order must be a positive integer.",
+        );
+      }
+
+      if (
+        !optionalNonNegativeNumber(
+          body.estimated_duration_minutes,
+        ) ||
+        !optionalBoolean(body.is_preview) ||
+        !optionalBoolean(body.is_required) ||
+        !optionalBoolean(body.is_active)
+      ) {
+        return failure("Invalid lesson field value.");
+      }
+
+      if (typeof updates.title === "string") {
+        updates.title = updates.title.trim();
+      }
+
+      updates.updated_at = new Date().toISOString();
+
+      const { data, error } = await supabase
+        .from("learn_lessons")
+        .update(updates)
+        .eq("id", recordId)
+        .select("*")
+        .maybeSingle();
+
+      if (error) return databaseError(error);
+
+      return data
+        ? success(data)
+        : failure("Lesson not found.", 404);
+    }
+
+    return failure("Method not allowed.", 405);
+  }
+
+  const moduleId = url.searchParams.get("module_id");
+
+  if (!isUuid(moduleId)) {
+    return failure("A valid module_id is required.");
+  }
+
+  const parent = await getModuleCourse(
+    supabase,
+    moduleId,
+    scope,
+  );
+
+  if (parent.error) return databaseError(parent.error);
+
+  if (
+    !parent.module ||
+    !parent.course ||
+    !courseVisible(parent.course, scope)
+  ) {
+    return failure("Module not found.", 404);
+  }
+
+  if (method === "GET") {
+    let query: any = supabase
+      .from("learn_lessons")
+      .select("*")
+      .eq("module_id", moduleId)
+      .order("lesson_order", { ascending: true });
+
+    if (!scope.isStaff) {
+      query = query.eq("is_active", true);
+    }
+
+    const { data, error } = await query;
+
+    if (error) return databaseError(error);
+
+    return success(data ?? []);
+  }
+
+  if (method === "POST") {
+    const staffError = requireStaff(scope);
+
+    if (staffError) return staffError;
+
+    const body = await readBody(context.req);
+
+    if (!body) {
+      return failure("A valid JSON body is required.");
+    }
+
+    if (!isText(body.title, 240)) {
+      return failure("Lesson title is required.");
+    }
+
+    for (const field of [
+      "description",
+      "lesson_type",
+      "content",
+      "video_url",
+    ]) {
+      if (!optionalText(body[field], 20000)) {
+        return failure(`Invalid ${field}.`);
+      }
+    }
+
+    if (
+      body.lesson_order !== undefined &&
+      (
+        !Number.isInteger(body.lesson_order) ||
+        Number(body.lesson_order) < 1
+      )
+    ) {
+      return failure(
+        "lesson_order must be a positive integer.",
+      );
+    }
+
+    if (
+      !optionalNonNegativeNumber(
+        body.estimated_duration_minutes,
+      ) ||
+      !optionalBoolean(body.is_preview) ||
+      !optionalBoolean(body.is_required) ||
+      !optionalBoolean(body.is_active)
+    ) {
+      return failure("Invalid lesson field value.");
+    }
+
+    const { data, error } = await supabase
+      .from("learn_lessons")
+      .insert({
+        module_id: moduleId,
+        title: body.title.trim(),
+        description: body.description ?? null,
+        lesson_type: body.lesson_type ?? "text",
+        lesson_order: body.lesson_order ?? 1,
+        content: body.content ?? null,
+        video_url: body.video_url ?? null,
+        estimated_duration_minutes:
+          body.estimated_duration_minutes ?? null,
+        is_preview: body.is_preview ?? false,
+        is_required: body.is_required ?? true,
+        is_active: body.is_active ?? true,
+      })
+      .select("*")
+      .single();
+
+    if (error) return databaseError(error);
+
+    return success(data, 201);
+  }
+
+  return failure("Method not allowed.", 405);
+}
+
+async function handleMaterials(
+  context: ApiContext,
+  supabase: SupabaseClient,
+  method: string,
+  url: URL,
+  recordId?: string,
+): Promise<Response> {
+  const scopeResult = await resolveScope(
+    context,
+    supabase,
+    url,
+  );
+
+  if (scopeResult instanceof Response) return scopeResult;
+
+  const scope = scopeResult;
+
+  if (recordId) {
+    if (!isUuid(recordId)) {
+      return failure("Invalid material ID.");
+    }
+
+    if (method === "GET") {
+      let query: any = supabase
+        .from("learn_materials")
+        .select("*")
+        .eq("id", recordId);
+
+      query = applyScope(query, scope);
+
+      const { data, error } = await query.maybeSingle();
+
+      if (error) return databaseError(error);
+
+      if (
+        !data ||
+        (!scope.isStaff && data.is_active !== true)
+      ) {
+        return failure("Material not found.", 404);
+      }
+
+      if (!scope.isStaff && data.course_id) {
+        const c = await getCourse(
+          supabase,
+          data.course_id,
+          scope,
+        );
+
+        if (c.error) return databaseError(c.error);
+
+        if (!c.data || !courseVisible(c.data, scope)) {
+          return failure("Material not found.", 404);
+        }
+      }
+
+      if (!scope.isStaff && data.module_id) {
+        const m = await getModuleCourse(
+          supabase,
+          data.module_id,
+          scope,
+        );
+
+        if (m.error) return databaseError(m.error);
+
+        if (
+          !m.module ||
+          !m.course ||
+          !courseVisible(m.course, scope) ||
+          m.module.is_active !== true
+        ) {
+          return failure("Material not found.", 404);
+        }
+      }
+
+      if (!scope.isStaff && data.lesson_id) {
+        const l = await getLessonCourse(
+          supabase,
+          data.lesson_id,
+          scope,
+        );
+
+        if (l.error) return databaseError(l.error);
+
+        if (
+          !l.lesson ||
+          !l.module ||
+          !l.course ||
+          !courseVisible(l.course, scope) ||
+          l.module.is_active !== true ||
+          l.lesson.is_active !== true
+        ) {
+          return failure("Material not found.", 404);
+        }
+      }
+
+      return success(data);
+    }
+
+    if (method === "PATCH") {
+      const staffError = requireStaff(scope);
+
+      if (staffError) return staffError;
+
+      const body = await readBody(context.req);
+
+      if (!body) {
+        return failure("A valid JSON body is required.");
+      }
+
+      const fields = [
+        "title",
+        "description",
+        "material_type",
+        "storage_path",
+        "external_url",
+        "mime_type",
+        "file_size_bytes",
+        "is_downloadable",
+        "is_active",
+      ];
+
+      const updates: JsonObject = {};
+
+      for (const field of fields) {
+        if (field in body) updates[field] = body[field];
+      }
+
+      if (!Object.keys(updates).length) {
+        return failure(
+          "No editable material fields were supplied.",
+        );
+      }
+
+      if (
+        "title" in updates &&
+        !isText(updates.title, 240)
+      ) {
+        return failure("Material title is required.");
+      }
+
+      for (const field of [
+        "description",
+        "material_type",
+        "storage_path",
+        "external_url",
+        "mime_type",
+      ]) {
+        if (!optionalText(body[field], 5000)) {
+          return failure(`Invalid ${field}.`);
+        }
+      }
+
+      if (
+        "file_size_bytes" in body &&
+        (
+          !Number.isInteger(body.file_size_bytes) ||
+          Number(body.file_size_bytes) < 0
+        )
+      ) {
+        return failure("Invalid file_size_bytes.");
+      }
+
+      if (
+        !optionalBoolean(body.is_downloadable) ||
+        !optionalBoolean(body.is_active)
+      ) {
+        return failure("Invalid material boolean field.");
+      }
+
+      if (typeof updates.title === "string") {
+        updates.title = updates.title.trim();
+      }
+
+      updates.updated_at = new Date().toISOString();
+
+      let query: any = supabase
+        .from("learn_materials")
+        .update(updates)
+        .eq("id", recordId);
+
+      query = applyScope(query, scope);
+
+      const { data, error } = await query
+        .select("*")
+        .maybeSingle();
+
+      if (error) return databaseError(error);
+
+      return data
+        ? success(data)
+        : failure("Material not found.", 404);
+    }
+
+    return failure("Method not allowed.", 405);
+  }
+
+  if (method === "GET") {
+    let query: any = supabase
+      .from("learn_materials")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    query = applyScope(query, scope);
+
+    if (!scope.isStaff) {
+      query = query.eq("is_active", true);
+    }
+
+    const filters: Array<[string, string | null]> = [
+      ["course_id", url.searchParams.get("course_id")],
+      ["module_id", url.searchParams.get("module_id")],
+      ["lesson_id", url.searchParams.get("lesson_id")],
+    ];
+
+    for (const [field, value] of filters) {
+      if (value) {
+        if (!isUuid(value)) {
+          return failure(`Invalid ${field}.`);
+        }
+
+        query = query.eq(field, value);
+      }
+    }
+
+    const { data, error } = await query;
+
+    if (error) return databaseError(error);
+
+    return success(data ?? []);
+  }
+
+  if (method === "POST") {
+    const staffError = requireStaff(scope);
+
+    if (staffError) return staffError;
+
+    const body = await readBody(context.req);
+
+    if (!body) {
+      return failure("A valid JSON body is required.");
+    }
+
+    if (!isText(body.title, 240)) {
+      return failure("Material title is required.");
+    }
+
+    for (const field of [
+      "description",
+      "material_type",
+      "storage_path",
+      "external_url",
+      "mime_type",
+    ]) {
+      if (!optionalText(body[field], 5000)) {
+        return failure(`Invalid ${field}.`);
+      }
+    }
+
+    for (const field of [
+      "course_id",
+      "module_id",
+      "lesson_id",
+    ]) {
+      if (
+        body[field] !== undefined &&
+        body[field] !== null &&
+        !isUuid(body[field])
+      ) {
+        return failure(`Invalid ${field}.`);
+      }
+    }
+
+    if (
+      body.file_size_bytes !== undefined &&
+      body.file_size_bytes !== null &&
+      (
+        !Number.isInteger(body.file_size_bytes) ||
+        Number(body.file_size_bytes) < 0
+      )
+    ) {
+      return failure("Invalid file_size_bytes.");
+    }
+
+    if (
+      !optionalBoolean(body.is_downloadable) ||
+      !optionalBoolean(body.is_active)
+    ) {
+      return failure("Invalid material boolean field.");
+    }
+
+    if (body.course_id) {
+      const c = await getCourse(
+        supabase,
+        String(body.course_id),
+        scope,
+      );
+
+      if (c.error) return databaseError(c.error);
+
+      if (!c.data) {
+        return failure("Course not found.", 404);
+      }
+    }
+
+    if (body.module_id) {
+      const m = await getModuleCourse(
+        supabase,
+        String(body.module_id),
+        scope,
+      );
+
+      if (m.error) return databaseError(m.error);
+
+      if (!m.module || !m.course) {
+        return failure("Module not found.", 404);
+      }
+
+      if (body.course_id && m.course.id !== body.course_id) {
+        return failure(
+          "The module does not belong to the selected course.",
+        );
+      }
+    }
+
+    if (body.lesson_id) {
+      const l = await getLessonCourse(
+        supabase,
+        String(body.lesson_id),
+        scope,
+      );
+
+      if (l.error) return databaseError(l.error);
+
+      if (!l.lesson || !l.course || !l.module) {
+        return failure("Lesson not found.", 404);
+      }
+
+      if (body.course_id && l.course.id !== body.course_id) {
+        return failure(
+          "The lesson does not belong to the selected course.",
+        );
+      }
+
+      if (body.module_id && l.module.id !== body.module_id) {
+        return failure(
+          "The lesson does not belong to the selected module.",
+        );
+      }
+    }
+
+    const { data, error } = await supabase
+      .from("learn_materials")
+      .insert({
+        ...scopeInsert(scope),
+        course_id: body.course_id ?? null,
+        module_id: body.module_id ?? null,
+        lesson_id: body.lesson_id ?? null,
+        uploaded_by: context.user.id,
+        title: body.title.trim(),
+        description: body.description ?? null,
+        material_type: body.material_type ?? "document",
+        storage_path: body.storage_path ?? null,
+        external_url: body.external_url ?? null,
+        mime_type: body.mime_type ?? null,
+        file_size_bytes: body.file_size_bytes ?? null,
+        is_downloadable: body.is_downloadable ?? true,
+        is_active: body.is_active ?? true,
+      })
+      .select("*")
+      .single();
+
+    if (error) return databaseError(error);
+
+    return success(data, 201);
+  }
+
+  return failure("Method not allowed.", 405);
+}
+
+async function handleEnrollments(
+  context: ApiContext,
+  supabase: SupabaseClient,
+  method: string,
+  url: URL,
+  recordId?: string,
+): Promise<Response> {
+  const scopeResult = await resolveScope(
+    context,
+    supabase,
+    url,
+  );
+
+  if (scopeResult instanceof Response) return scopeResult;
+
+  const scope = scopeResult;
+
+  if (recordId) {
+    if (!isUuid(recordId)) {
+      return failure("Invalid enrollment ID.");
+    }
+
+    if (method === "GET") {
+      let query: any = supabase
+        .from("learn_enrollments")
+        .select("*")
+        .eq("id", recordId);
+
+      query = applyScope(query, scope);
+
+      const { data, error } = await query.maybeSingle();
+
+      if (error) return databaseError(error);
+
+      if (!data) {
+        return failure("Enrollment not found.", 404);
+      }
+
+      if (
+        !scope.isStaff &&
+        data.user_id !== context.user.id
+      ) {
+        return failure("You cannot view this enrollment.", 403);
+      }
+
+      return success(data);
+    }
+
+    if (method === "PATCH") {
+      const staffError = requireStaff(scope);
+
+      if (staffError) return staffError;
+
+      const body = await readBody(context.req);
+
+      if (!body) {
+        return failure("A valid JSON body is required.");
+      }
+
+      const updates: JsonObject = {};
+
+      for (const field of [
+        "enrollment_status",
+        "started_at",
+        "completed_at",
+        "last_accessed_at",
+      ]) {
+        if (field in body) updates[field] = body[field];
+      }
+
+      if (!Object.keys(updates).length) {
+        return failure(
+          "No editable enrollment fields were supplied.",
+        );
+      }
+
+      if (
+        "enrollment_status" in body &&
+        !isText(body.enrollment_status, 40)
+      ) {
+        return failure("Invalid enrollment_status.");
+      }
+
+      for (const field of [
+        "started_at",
+        "completed_at",
+        "last_accessed_at",
+      ]) {
+        if (
+          field in body &&
+          body[field] !== null &&
+          (
+            typeof body[field] !== "string" ||
+            Number.isNaN(Date.parse(body[field] as string))
+          )
+        ) {
+          return failure(`Invalid ${field}.`);
+        }
+      }
+
+      updates.updated_at = new Date().toISOString();
+
+      let query: any = supabase
+        .from("learn_enrollments")
+        .update(updates)
+        .eq("id", recordId);
+
+      query = applyScope(query, scope);
+
+      const { data, error } = await query
+        .select("*")
+        .maybeSingle();
+
+      if (error) return databaseError(error);
+
+      return data
+        ? success(data)
+        : failure("Enrollment not found.", 404);
+    }
+
+    return failure("Method not allowed.", 405);
+  }
+
+  if (method === "GET") {
+    let query: any = supabase
+      .from("learn_enrollments")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    query = applyScope(query, scope);
+
+    if (!scope.isStaff) {
+      query = query.eq("user_id", context.user.id);
+    } else {
+      const userId = url.searchParams.get("user_id");
+
+      if (userId) {
+        if (!isUuid(userId)) {
+          return failure("Invalid user_id.");
+        }
+
+        query = query.eq("user_id", userId);
+      }
+    }
+
+    const courseId = url.searchParams.get("course_id");
+
+    if (courseId) {
+      if (!isUuid(courseId)) {
+        return failure("Invalid course_id.");
+      }
+
+      query = query.eq("course_id", courseId);
+    }
+
+    const { data, error } = await query;
+
+    if (error) return databaseError(error);
+
+    return success(data ?? []);
+  }
+
+  if (method === "POST") {
+    const body = await readBody(context.req);
+
+    if (!body) {
+      return failure("A valid JSON body is required.");
+    }
+
+    if (!isUuid(body.course_id)) {
+      return failure("A valid course_id is required.");
+    }
+
+    const courseResult = await getCourse(
+      supabase,
+      body.course_id,
+      scope,
+    );
+
+    if (courseResult.error) {
+      return databaseError(courseResult.error);
+    }
+
+    if (
+      !courseResult.data ||
+      !courseVisible(courseResult.data, scope)
+    ) {
+      return failure(
+        "This course is unavailable for enrolment.",
+        404,
+      );
+    }
+
+    const targetUserId = scope.isStaff
+      ? (body.user_id ?? context.user.id)
+      : context.user.id;
+
+    if (!isUuid(targetUserId)) {
+      return failure("A valid user_id is required.");
+    }
+
+    if (
+      !scope.isStaff &&
+      targetUserId !== context.user.id
+    ) {
+      return failure(
+        "Learners can only enrol themselves.",
+        403,
+      );
+    }
+
+    if (
+      scope.isStaff &&
+      targetUserId !== context.user.id
+    ) {
+      const admin = getAdminClient();
+
+      if (scope.kind === "workspace") {
+        const { data: targetMembership, error: memberError } =
+          await admin
+            .from("product_workspace_members")
+            .select("id")
+            .eq("workspace_id", scope.id)
+            .eq("user_id", targetUserId)
+            .eq("status", "active")
+            .maybeSingle();
+
+        if (memberError) return databaseError(memberError);
+
+        if (!targetMembership) {
+          return failure(
+            "The learner must be an active member of this Learn workspace.",
+            403,
+          );
+        }
+      } else {
+        const { data: targetMembership, error: memberError } =
+          await admin
+            .from("user_roles")
+            .select("id")
+            .eq("institution_id", scope.id)
+            .eq("user_id", targetUserId)
+            .limit(1)
+            .maybeSingle();
+
+        if (memberError) return databaseError(memberError);
+
+        if (!targetMembership) {
+          return failure(
+            "The learner must belong to this institution.",
+            403,
+          );
+        }
+      }
+    }
+
+    const { data, error } = await supabase
+      .from("learn_enrollments")
+      .insert({
+        ...scopeInsert(scope),
+        course_id: body.course_id,
+        user_id: targetUserId,
+        enrolled_by: context.user.id,
+        enrollment_status: "active",
+      })
+      .select("*")
+      .single();
+
+    if (error) return databaseError(error);
+
+    return success(data, 201);
+  }
+
+  return failure("Method not allowed.", 405);
+}
+
+export async function handleLearnRoute(
+  context: ApiContext,
+): Promise<Response | null> {
+  const url = new URL(context.req.url);
+  const path = normalizePath(url.pathname);
+  const method = context.req.method.toUpperCase();
+
+  /*
+   * LIVE CLASSROOM ROUTES
+   *
+   * Load the LiveKit module only when a live-classroom
+   * endpoint is requested. Ordinary Learn operations,
+   * including workspace creation, never load this module.
+   */
+  if (
+    path === "/api/v1/learn/live-classes" ||
+    path.startsWith("/api/v1/learn/live-classes/")
+  ) {
+    try {
+      const liveModule = await import("./learn-live.ts");
+      const liveResponse =
+        await liveModule.handleLearnLiveRoute(context);
+
+      if (liveResponse) return liveResponse;
+
+      return failure(
+        "Live classroom endpoint not found.",
+        404,
+        "LIVE_ROUTE_NOT_FOUND",
+      );
+    } catch (error) {
+      console.error(
+        "[Learn Live API] Route loading failed:",
+        error,
+      );
+
+      return failure(
+        "Unable to load Learn Live Classrooms.",
+        500,
+        "LIVE_ROUTE_LOAD_FAILED",
+      );
+    }
+  }
+
+  /*
+   * WORKSPACE MEMBERS
+   */
+  const membersMatch = path.match(
+    /^\/api\/v1\/learn\/workspaces\/([^/]+)\/members$/,
+  );
+
+  if (
+    membersMatch &&
+    (method === "GET" || method === "POST")
+  ) {
+    try {
+      return await manageWorkspaceMembers(
+        context,
+        membersMatch[1],
+        context.req,
+        method,
+      );
+    } catch (error) {
+      console.error(
+        "Learn workspace member operation failed:",
+        error,
+      );
+
+      return failure(
+        "Unable to manage Learn workspace members.",
+        500,
+      );
+    }
+  }
+
+  /*
+   * WORKSPACE LIST
+   */
+  if (
+    path === "/api/v1/learn/workspaces" &&
+    method === "GET"
+  ) {
+    try {
+      return await listWorkspaces(context);
+    } catch (error) {
+      console.error(
+        "Learn workspace list failed:",
+        error,
+      );
+
+      return failure(
+        "Unable to load Learn workspaces.",
+        500,
+      );
+    }
+  }
+
+  /*
+   * WORKSPACE CREATION
+   */
+  if (
+    path === "/api/v1/learn/workspaces" &&
+    method === "POST"
+  ) {
+    try {
+      return await createWorkspace(
+        context,
+        context.req,
+      );
+    } catch (error) {
+      console.error(
+        "Learn workspace creation failed:",
+        error,
+      );
+
+      return failure(
+        "Unable to create the Learn workspace.",
+        500,
+      );
+    }
+  }
+
+  /*
+   * COURSES, MODULES, LESSONS,
+   * MATERIALS AND ENROLLMENTS
+   */
+  const match = path.match(
+    /^\/api\/v1\/learn\/(courses|modules|lessons|materials|enrollments)(?:\/([^/]+))?$/,
+  );
+
+  if (!match) return null;
+
+  if (!["GET", "POST", "PATCH"].includes(method)) {
+    return failure("Method not allowed.", 405);
+  }
+
+  try {
+    const supabase = getClient(context.req);
+    const resource = match[1];
+    const recordId = match[2];
+
+    switch (resource) {
+      case "courses":
+        return await handleCourses(
+          context,
+          supabase,
+          method,
+          url,
+          recordId,
+        );
+
+      case "modules":
+        return await handleModules(
+          context,
+          supabase,
+          method,
+          url,
+          recordId,
+        );
+
+      case "lessons":
+        return await handleLessons(
+          context,
+          supabase,
+          method,
+          url,
+          recordId,
+        );
+
+      case "materials":
+        return await handleMaterials(
+          context,
+          supabase,
+          method,
+          url,
+          recordId,
+        );
+
+      case "enrollments":
+        return await handleEnrollments(
+          context,
+          supabase,
+          method,
+          url,
+          recordId,
+        );
+
+      default:
+        return null;
+    }
+  } catch (error) {
+    console.error(
+      "[Learn API] Request failed:",
+      error,
+    );
+
+    const message = error instanceof Error
+      ? error.message
+      : "";
+
+    if (message.includes("Authorization header")) {
+      return failure(
+        "Authentication is required.",
+        401,
+        "UNAUTHENTICATED",
+      );
+    }
+
+    if (
+      message.includes("Insufficient permissions") ||
+      message.includes("do not have access") ||
+      message.includes("Permission required")
+    ) {
+      return failure(
+        "You are not authorised to perform this operation.",
+        403,
+        "FORBIDDEN",
+      );
+    }
+
+    return failure(
+      "Unable to process the Learn request.",
+      500,
+      "INTERNAL_ERROR",
+    );
+  }
+}

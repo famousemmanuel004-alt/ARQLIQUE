@@ -1,0 +1,13 @@
+# Environment secretsecho .envecho .env.*echo !.env.exampleecho **/.envecho **/.env.*echo !**/.env.exampleecho.echo # Dependenciesecho node_modules/echo.echo # Build outputsecho dist/echo build/echo.echo # Local secretsecho *.pemecho *.keyecho service-account*.jsonecho.echo # Local configurationecho .vercel/echo .netlify/echo.echo # Logsecho *.log
+# Environment secrets 
+.env 
+.env.* 
+!.env.example 
+**/.env 
+**/.env.* 
+!**/.env.example 
+node_modules/ 
+dist/ 
+build/ 
+*.pem 
+*.key

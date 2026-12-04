@@ -1,0 +1,1400 @@
+/* =========================================================
+   ARQLIQUE TEHRA
+   Advertising campaign management workspace
+========================================================= */
+
+.tehra-page {
+  --tehra-primary: #ea580c;
+  --tehra-primary-dark: #c2410c;
+  --tehra-primary-light: #fff1e8;
+  --tehra-bg: #f6f7fb;
+  --tehra-surface: #ffffff;
+  --tehra-border: #e8eaf0;
+  --tehra-text: #172033;
+  --tehra-muted: #778195;
+  --tehra-success: #15803d;
+  --tehra-danger: #dc2626;
+  --tehra-warning: #d97706;
+
+  width: 100%;
+  min-height: 100%;
+  padding: 28px;
+  color: var(--tehra-text);
+  background: var(--tehra-bg);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  box-sizing: border-box;
+}
+
+.tehra-page *,
+.tehra-page *::before,
+.tehra-page *::after {
+  box-sizing: border-box;
+}
+
+/* =========================================================
+   HEADER
+========================================================= */
+
+.tehra-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+
+.tehra-eyebrow {
+  display: block;
+  margin-bottom: 9px;
+  color: var(--tehra-primary);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.7px;
+}
+
+.tehra-header h1 {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 850;
+  letter-spacing: -1.3px;
+}
+
+.tehra-header p {
+  max-width: 660px;
+  margin: 9px 0 0;
+  color: var(--tehra-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.tehra-header-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* =========================================================
+   BUTTONS
+========================================================= */
+
+.tehra-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 17px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.tehra-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tehra-button-primary {
+  color: #fff;
+  background: var(--tehra-primary);
+}
+
+.tehra-button-primary:hover:not(:disabled) {
+  background: var(--tehra-primary-dark);
+  transform: translateY(-1px);
+}
+
+.tehra-button-secondary {
+  color: var(--tehra-text);
+  background: var(--tehra-surface);
+  border-color: var(--tehra-border);
+}
+
+.tehra-button-secondary:hover:not(:disabled) {
+  border-color: var(--tehra-primary);
+  color: var(--tehra-primary);
+}
+
+.tehra-button-light {
+  color: var(--tehra-primary-dark);
+  background: #fff;
+}
+
+.tehra-button-light:hover {
+  transform: translateY(-2px);
+}
+
+.tehra-full-button {
+  width: 100%;
+}
+
+/* =========================================================
+   NAVIGATION
+========================================================= */
+
+.tehra-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  margin-bottom: 24px;
+  overflow-x: auto;
+  background: var(--tehra-surface);
+  border: 1px solid var(--tehra-border);
+  border-radius: 12px;
+  scrollbar-width: thin;
+}
+
+.tehra-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 39px;
+  padding: 0 13px;
+  color: var(--tehra-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.tehra-tab > span:first-child {
+  font-size: 15px;
+}
+
+.tehra-tab:hover {
+  color: var(--tehra-primary);
+  background: var(--tehra-primary-light);
+}
+
+.tehra-tab.active {
+  color: #fff;
+  background: var(--tehra-primary);
+}
+
+.tehra-tab-count {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  color: var(--tehra-primary-dark);
+  background: #fff;
+  border-radius: 20px;
+  font-size: 10px;
+}
+
+/* =========================================================
+   CONTENT
+========================================================= */
+
+.tehra-content {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.tehra-panel {
+  min-width: 0;
+  padding: 23px;
+  background: var(--tehra-surface);
+  border: 1px solid var(--tehra-border);
+  border-radius: 13px;
+}
+
+.tehra-panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 21px;
+}
+
+.tehra-panel-heading h2,
+.tehra-panel-heading h3 {
+  margin: 0;
+  color: var(--tehra-text);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.tehra-panel-heading p {
+  margin: 7px 0 0;
+  color: var(--tehra-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.tehra-text-button {
+  padding: 5px;
+  color: var(--tehra-primary);
+  background: transparent;
+  border: 0;
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.tehra-text-button:hover {
+  text-decoration: underline;
+}
+
+/* =========================================================
+   WELCOME BANNER
+========================================================= */
+
+.tehra-welcome-card {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 225px;
+  padding: 33px 37px;
+  overflow: hidden;
+  color: #fff;
+  background: linear-gradient(115deg, #9a3412, #ea580c 65%, #f97316);
+  border-radius: 16px;
+}
+
+.tehra-welcome-card > div:first-child {
+  position: relative;
+  z-index: 2;
+  max-width: 650px;
+}
+
+.tehra-welcome-label {
+  color: #ffdbc5;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.8px;
+}
+
+.tehra-welcome-card h2 {
+  margin: 15px 0 9px;
+  font-size: clamp(23px, 3vw, 33px);
+  font-weight: 850;
+  letter-spacing: -1px;
+}
+
+.tehra-welcome-card p {
+  max-width: 530px;
+  margin: 0 0 21px;
+  color: #ffede2;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.tehra-welcome-symbol {
+  position: absolute;
+  top: -60px;
+  right: 50px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 260px;
+  height: 260px;
+  color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 50%;
+  font-size: 210px;
+  font-weight: 900;
+}
+
+/* =========================================================
+   METRICS
+========================================================= */
+
+.tehra-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 15px;
+}
+
+.tehra-metric {
+  min-width: 0;
+  padding: 19px;
+  background: var(--tehra-surface);
+  border: 1px solid var(--tehra-border);
+  border-radius: 12px;
+}
+
+.tehra-metric-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  color: var(--tehra-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.tehra-metric-icon {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--tehra-primary);
+  background: var(--tehra-primary-light);
+  border-radius: 9px;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.tehra-metric > strong {
+  display: block;
+  margin-top: 17px;
+  overflow-wrap: anywhere;
+  color: var(--tehra-text);
+  font-size: clamp(18px, 2vw, 26px);
+  font-weight: 850;
+  letter-spacing: -0.8px;
+}
+
+.tehra-metric > small {
+  display: block;
+  margin-top: 8px;
+  color: var(--tehra-muted);
+  font-size: 10px;
+}
+
+/* =========================================================
+   DASHBOARD
+========================================================= */
+
+.tehra-dashboard-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 18px;
+}
+
+.tehra-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.tehra-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--tehra-border);
+}
+
+.tehra-list-row:last-child {
+  border-bottom: 0;
+}
+
+.tehra-list-avatar,
+.tehra-entity-avatar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
+  width: 39px;
+  height: 39px;
+  color: var(--tehra-primary);
+  background: var(--tehra-primary-light);
+  border-radius: 11px;
+  font-size: 14px;
+  font-weight: 850;
+}
+
+.tehra-list-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 5px;
+}
+
+.tehra-list-main strong {
+  overflow: hidden;
+  color: var(--tehra-text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tehra-list-main small {
+  color: var(--tehra-muted);
+  font-size: 10px;
+}
+
+.tehra-activity-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.tehra-activity-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--tehra-border);
+}
+
+.tehra-activity-item:last-child {
+  border-bottom: 0;
+}
+
+.tehra-activity-icon {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 35px;
+  height: 35px;
+  color: var(--tehra-primary);
+  background: var(--tehra-primary-light);
+  border-radius: 9px;
+  font-size: 15px;
+}
+
+.tehra-activity-item > div:nth-child(2) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tehra-activity-item strong {
+  font-size: 11px;
+}
+
+.tehra-activity-item small {
+  color: var(--tehra-muted);
+  font-size: 10px;
+}
+
+.tehra-activity-item > b {
+  font-size: 15px;
+}
+
+.tehra-performance-preview {
+  padding-bottom: 22px;
+}
+
+.tehra-mini-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* =========================================================
+   STATUS
+========================================================= */
+
+.tehra-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 6px 9px;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 30px;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.tehra-status-dot {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.tehra-status-active,
+.tehra-status-approved {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+.tehra-status-pending,
+.tehra-status-pending_review,
+.tehra-status-scheduled {
+  color: #b45309;
+  background: #fef3c7;
+}
+
+.tehra-status-rejected,
+.tehra-status-suspended,
+.tehra-status-cancelled {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.tehra-status-draft,
+.tehra-status-paused {
+  color: #475569;
+  background: #f1f5f9;
+}
+
+.tehra-status-completed {
+  color: #0369a1;
+  background: #e0f2fe;
+}
+
+.tehra-status-closed,
+.tehra-status-archived {
+  color: #64748b;
+  background: #f1f5f9;
+}
+
+/* =========================================================
+   ENTITY CARDS
+========================================================= */
+
+.tehra-card-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.tehra-entity-card {
+  min-width: 0;
+  padding: 19px;
+  background: var(--tehra-surface);
+  border: 1px solid var(--tehra-border);
+  border-radius: 12px;
+  transition: 0.2s ease;
+}
+
+.tehra-entity-card:hover,
+.tehra-creative-card:hover {
+  border-color: #fdba91;
+  transform: translateY(-2px);
+}
+
+.tehra-entity-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.tehra-entity-avatar {
+  width: 43px;
+  height: 43px;
+  font-size: 17px;
+}
+
+.tehra-entity-avatar.audience {
+  font-size: 23px;
+}
+
+.tehra-entity-card h3 {
+  margin: 18px 0 7px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.tehra-entity-card > p {
+  min-height: 36px;
+  margin: 0;
+  color: var(--tehra-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.tehra-entity-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 13px;
+  border-top: 1px solid var(--tehra-border);
+}
+
+.tehra-entity-card-footer > span {
+  color: var(--tehra-muted);
+  font-size: 10px;
+}
+
+/* =========================================================
+   TABLES
+========================================================= */
+
+.tehra-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.tehra-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.tehra-table th {
+  padding: 13px 12px;
+  color: var(--tehra-muted);
+  background: var(--tehra-bg);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tehra-table td {
+  padding: 15px 12px;
+  color: var(--tehra-text);
+  border-bottom: 1px solid var(--tehra-border);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.tehra-table td strong,
+.tehra-table td small {
+  display: block;
+}
+
+.tehra-table td strong {
+  font-weight: 750;
+}
+
+.tehra-table td small {
+  margin-top: 5px;
+  color: var(--tehra-muted);
+  font-size: 9px;
+}
+
+.tehra-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.tehra-table tbody tr:hover {
+  background: var(--tehra-bg);
+}
+
+.tehra-capitalize {
+  text-transform: capitalize;
+}
+
+/* =========================================================
+   TOOLBAR AND FILTERS
+========================================================= */
+
+.tehra-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.tehra-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 220px;
+  color: var(--tehra-muted);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.tehra-filter select {
+  min-height: 40px;
+  padding: 0 12px;
+  color: var(--tehra-text);
+  background: var(--tehra-bg);
+  border: 1px solid var(--tehra-border);
+  border-radius: 8px;
+}
+
+.tehra-analytics-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.tehra-analytics-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: var(--tehra-muted);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.tehra-analytics-filters input,
+.tehra-analytics-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--tehra-text);
+  background: var(--tehra-bg);
+  border: 1px solid var(--tehra-border);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+/* =========================================================
+   CREATIVE STUDIO
+========================================================= */
+
+.tehra-creative-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 25px;
+  color: #fff;
+  background: linear-gradient(110deg, #7c2d12, #ea580c);
+  border-radius: 13px;
+}
+
+.tehra-creative-banner .tehra-eyebrow {
+  color: #ffdbc5;
+}
+
+.tehra-creative-banner h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 850;
+}
+
+.tehra-creative-banner p {
+  margin: 8px 0 0;
+  color: #ffede2;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.tehra-creative-actions {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.tehra-creative-card {
+  overflow: hidden;
+  background: var(--tehra-surface);
+  border: 1px solid var(--tehra-border);
+  border-radius: 12px;
+  transition: 0.2s ease;
+}
+
+.tehra-creative-preview {
+  min-height: 185px;
+  padding: 21px;
+  background: linear-gradient(145deg, #fff7ed, #ffedd5);
+}
+
+.tehra-creative-preview > span {
+  display: inline-block;
+  padding: 5px 8px;
+  color: #9a3412;
+  background: #fed7aa;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 850;
+}
+
+.tehra-creative-preview strong {
+  display: block;
+  margin-top: 24px;
+  color: #431407;
+  font-size: 19px;
+  line-height: 1.35;
+}
+
+.tehra-creative-preview p {
+  margin: 9px 0 0;
+  color: #7c2d12;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.tehra-creative-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 15px;
+}
+
+.tehra-creative-info h3 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.tehra-creative-info small {
+  display: block;
+  margin-top: 6px;
+  color: var(--tehra-muted);
+  font-size: 9px;
+}
+
+/* =========================================================
+   EMPTY STATES
+========================================================= */
+
+.tehra-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  padding: 25px;
+  text-align: center;
+}
+
+.tehra-empty-icon {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 55px;
+  height: 55px;
+  color: var(--tehra-primary);
+  background: var(--tehra-primary-light);
+  border-radius: 15px;
+  font-size: 23px;
+}
+
+.tehra-empty h3 {
+  margin: 16px 0 7px;
+  font-size: 15px;
+}
+
+.tehra-empty p {
+  max-width: 340px;
+  margin: 0 0 17px;
+  color: var(--tehra-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+/* =========================================================
+   MODALS
+========================================================= */
+
+.tehra-modal-backdrop {
+  position: fixed;
+  z-index: 9999;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+  overflow-y: auto;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+.tehra-modal {
+  width: min(100%, 590px);
+  max-height: 90vh;
+  padding: 25px;
+  overflow-y: auto;
+  background: var(--tehra-surface);
+  border: 1px solid var(--tehra-border);
+  border-radius: 15px;
+  box-shadow: 0 25px 80px rgba(0, 0, 0, 0.2);
+}
+
+.tehra-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.tehra-modal-header h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 850;
+}
+
+.tehra-modal-close {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--tehra-muted);
+  background: var(--tehra-bg);
+  border: 0;
+  border-radius: 8px;
+  font-size: 23px;
+  cursor: pointer;
+}
+
+.tehra-modal-close:hover {
+  color: var(--tehra-danger);
+}
+
+/* =========================================================
+   FORMS
+========================================================= */
+
+.tehra-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tehra-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--tehra-text);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.tehra-form input,
+.tehra-form select,
+.tehra-form textarea {
+  width: 100%;
+  min-height: 43px;
+  padding: 11px 12px;
+  color: var(--tehra-text);
+  background: var(--tehra-bg);
+  border: 1px solid var(--tehra-border);
+  border-radius: 8px;
+  outline: none;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 450;
+  transition: 0.2s ease;
+}
+
+.tehra-form textarea {
+  min-height: 105px;
+  resize: vertical;
+  line-height: 1.7;
+}
+
+.tehra-form input:focus,
+.tehra-form select:focus,
+.tehra-form textarea:focus {
+  border-color: var(--tehra-primary);
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.1);
+}
+
+.tehra-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+
+.tehra-form-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 18px;
+  border-top: 1px solid var(--tehra-border);
+}
+
+.tehra-code-input {
+  min-height: 125px !important;
+  font-family: Consolas, monospace !important;
+  font-size: 11px !important;
+}
+
+/* =========================================================
+   INFORMATION AND ALERTS
+========================================================= */
+
+.tehra-information-note,
+.tehra-warning-note {
+  padding: 13px;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.tehra-information-note strong {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--tehra-text);
+  font-size: 11px;
+}
+
+.tehra-information-note p {
+  margin: 0;
+}
+
+.tehra-warning-note {
+  color: #92400e;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.tehra-alert {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 16px;
+  padding: 12px 15px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+
+.tehra-alert p {
+  flex: 1;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.tehra-alert button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.tehra-alert-error {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.tehra-alert-success {
+  color: #166534;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+/* =========================================================
+   GENERATED CREATIVE RESPONSE
+========================================================= */
+
+.tehra-generated-result {
+  padding: 15px;
+  background: var(--tehra-bg);
+  border: 1px solid var(--tehra-border);
+  border-radius: 10px;
+}
+
+.tehra-generated-result .tehra-panel-heading {
+  margin-bottom: 12px;
+}
+
+.tehra-generated-result h3 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.tehra-generated-result pre {
+  max-height: 280px;
+  margin: 0;
+  overflow: auto;
+  color: var(--tehra-text);
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* =========================================================
+   LOADING
+========================================================= */
+
+.tehra-loading {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 65vh;
+  text-align: center;
+}
+
+.tehra-spinner {
+  width: 37px;
+  height: 37px;
+  margin-bottom: 17px;
+  border: 3px solid var(--tehra-border);
+  border-top-color: var(--tehra-primary);
+  border-radius: 50%;
+  animation: tehra-spin 0.8s linear infinite;
+}
+
+@keyframes tehra-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tehra-loading h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.tehra-loading p {
+  color: var(--tehra-muted);
+  font-size: 11px;
+}
+
+/* =========================================================
+   FOOTER
+========================================================= */
+
+.tehra-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  margin-top: 35px;
+  padding-top: 17px;
+  color: var(--tehra-muted);
+  border-top: 1px solid var(--tehra-border);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 1px;
+}
+
+/* =========================================================
+   DARK THEME
+========================================================= */
+
+.theme-dark .tehra-page {
+  --tehra-primary: #fb923c;
+  --tehra-primary-dark: #f97316;
+  --tehra-primary-light: #3b241b;
+  --tehra-bg: #111827;
+  --tehra-surface: #1c2534;
+  --tehra-border: #303b4c;
+  --tehra-text: #f1f5f9;
+  --tehra-muted: #a0aec0;
+  --tehra-success: #4ade80;
+  --tehra-danger: #f87171;
+  --tehra-warning: #fbbf24;
+}
+
+.theme-dark .tehra-creative-preview {
+  background: linear-gradient(145deg, #422817, #522e17);
+}
+
+.theme-dark .tehra-creative-preview strong {
+  color: #ffedd5;
+}
+
+.theme-dark .tehra-creative-preview p {
+  color: #fed7aa;
+}
+
+.theme-dark .tehra-creative-preview > span {
+  color: #ffedd5;
+  background: #854d0e;
+}
+
+.theme-dark .tehra-information-note {
+  color: #cbd5e1;
+  background: #263345;
+  border-color: #3c4b60;
+}
+
+.theme-dark .tehra-information-note strong {
+  color: #f1f5f9;
+}
+
+.theme-dark .tehra-warning-note {
+  color: #fde68a;
+  background: #422e16;
+  border-color: #854d0e;
+}
+
+.theme-dark .tehra-alert-error {
+  color: #fecaca;
+  background: #451a1a;
+  border-color: #7f1d1d;
+}
+
+.theme-dark .tehra-alert-success {
+  color: #bbf7d0;
+  background: #143523;
+  border-color: #166534;
+}
+
+.theme-dark .tehra-table th {
+  background: #253144;
+}
+
+.theme-dark .tehra-table tbody tr:hover {
+  background: #263345;
+}
+
+.theme-dark .tehra-status-active,
+.theme-dark .tehra-status-approved {
+  color: #86efac;
+  background: #143523;
+}
+
+.theme-dark .tehra-status-pending,
+.theme-dark .tehra-status-pending_review,
+.theme-dark .tehra-status-scheduled {
+  color: #fcd34d;
+  background: #422e16;
+}
+
+.theme-dark .tehra-status-rejected,
+.theme-dark .tehra-status-suspended,
+.theme-dark .tehra-status-cancelled {
+  color: #fca5a5;
+  background: #451a1a;
+}
+
+.theme-dark .tehra-status-draft,
+.theme-dark .tehra-status-paused,
+.theme-dark .tehra-status-closed,
+.theme-dark .tehra-status-archived {
+  color: #cbd5e1;
+  background: #334155;
+}
+
+.theme-dark .tehra-status-completed {
+  color: #7dd3fc;
+  background: #082f49;
+}
+
+/* =========================================================
+   RESPONSIVE
+========================================================= */
+
+@media (max-width: 1100px) {
+  .tehra-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tehra-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tehra-analytics-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tehra-dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .tehra-page {
+    padding: 16px;
+  }
+
+  .tehra-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .tehra-header-actions {
+    width: 100%;
+  }
+
+  .tehra-header-actions .tehra-button {
+    flex: 1;
+  }
+
+  .tehra-header h1 {
+    font-size: 27px;
+  }
+
+  .tehra-tabs {
+    margin-right: -4px;
+  }
+
+  .tehra-welcome-card {
+    min-height: 230px;
+    padding: 25px;
+  }
+
+  .tehra-welcome-symbol {
+    right: -90px;
+    opacity: 0.7;
+  }
+
+  .tehra-metrics-grid,
+  .tehra-mini-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tehra-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tehra-panel {
+    padding: 16px;
+  }
+
+  .tehra-panel-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .tehra-creative-banner {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .tehra-creative-actions {
+    width: 100%;
+  }
+
+  .tehra-creative-actions .tehra-button {
+    flex: 1;
+  }
+
+  .tehra-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .tehra-filter {
+    min-width: 100%;
+  }
+
+  .tehra-analytics-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .tehra-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tehra-modal {
+    padding: 18px;
+  }
+
+  .tehra-footer {
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 420px) {
+  .tehra-metrics-grid,
+  .tehra-mini-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .tehra-form-footer {
+    flex-direction: column-reverse;
+  }
+
+  .tehra-form-footer .tehra-button {
+    width: 100%;
+  }
+}

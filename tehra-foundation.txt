@@ -1,0 +1,4556 @@
+TEHRA FOUNDATION INSPECTION 
+ 
+========== ARCADE AI FOUNDATION ========== 
+-- ============================================================================
+-- ACADENCE ARCADE — AI FOUNDATION
+-- ============================================================================
+-- Purpose:
+--   Establish the database foundation for ARCADE's AI Gateway.
+--
+-- Architecture:
+--
+--   ACADENCE Application
+--          |
+--          v
+--   ARCADE AI Gateway
+--          |
+--          v
+--   Capability Router
+--          |
+--          v
+--   AI Provider / Model
+--
+-- Providers can include:
+--   OpenAI
+--   Google Gemini
+--   OpenRouter
+--   Future providers
+--
+-- IMPORTANT:
+--   Provider API secrets are NOT stored in these tables.
+--   Secrets belong in server-side environment/secret management.
+-- ============================================================================
+
+BEGIN;
+
+
+-- ============================================================================
+-- 1. AI PROVIDERS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_ai_providers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    code TEXT NOT NULL UNIQUE,
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    provider_type TEXT NOT NULL DEFAULT 'external',
+
+    base_url TEXT,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_arcade_ai_provider_type
+        CHECK (
+            provider_type IN (
+                'external',
+                'local',
+                'custom'
+            )
+        )
+);
+
+COMMENT ON TABLE public.arcade_ai_providers IS
+'AI providers available to the ACADENCE ARCADE gateway.';
+
+
+-- ============================================================================
+-- 2. AI MODELS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_ai_models (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    provider_id UUID NOT NULL
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE CASCADE,
+
+    code TEXT NOT NULL,
+
+    name TEXT NOT NULL,
+
+    model_identifier TEXT NOT NULL,
+
+    description TEXT,
+
+    model_type TEXT NOT NULL DEFAULT 'chat',
+
+    context_window INTEGER,
+
+    supports_text BOOLEAN NOT NULL DEFAULT TRUE,
+
+    supports_vision BOOLEAN NOT NULL DEFAULT FALSE,
+
+    supports_audio BOOLEAN NOT NULL DEFAULT FALSE,
+
+    supports_tools BOOLEAN NOT NULL DEFAULT FALSE,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_arcade_ai_model_type
+        CHECK (
+            model_type IN (
+                'chat',
+                'completion',
+                'embedding',
+                'image',
+                'audio',
+                'multimodal',
+                'other'
+            )
+        ),
+
+    CONSTRAINT uq_arcade_ai_model_code
+        UNIQUE(provider_id, code)
+);
+
+COMMENT ON TABLE public.arcade_ai_models IS
+'AI models exposed through the ARCADE AI Gateway.';
+
+
+-- ============================================================================
+-- 3. ARCADE CAPABILITIES
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_capabilities (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    code TEXT NOT NULL UNIQUE,
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    capability_type TEXT NOT NULL DEFAULT 'general',
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_arcade_capability_type
+        CHECK (
+            capability_type IN (
+                'general',
+                'chat',
+                'reasoning',
+                'coding',
+                'vision',
+                'analysis',
+                'summarization',
+                'generation',
+                'education',
+                'automation',
+                'other'
+            )
+        )
+);
+
+COMMENT ON TABLE public.arcade_capabilities IS
+'Logical AI capabilities that ARCADE can route to suitable models.';
+
+
+-- ============================================================================
+-- 4. MODEL CAPABILITIES
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_model_capabilities (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    model_id UUID NOT NULL
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE CASCADE,
+
+    capability_id UUID NOT NULL
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE CASCADE,
+
+    priority INTEGER NOT NULL DEFAULT 100,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_arcade_model_capability
+        UNIQUE(model_id, capability_id),
+
+    CONSTRAINT chk_arcade_model_capability_priority
+        CHECK (priority >= 0)
+);
+
+COMMENT ON TABLE public.arcade_model_capabilities IS
+'Maps AI models to the capabilities they can perform.';
+
+
+-- ============================================================================
+-- 5. ROUTING RULES
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_routing_rules (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    capability_id UUID NOT NULL
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE CASCADE,
+
+    model_id UUID NOT NULL
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE CASCADE,
+
+    priority INTEGER NOT NULL DEFAULT 100,
+
+    max_context_tokens INTEGER,
+
+    cost_weight NUMERIC(12,4) NOT NULL DEFAULT 1,
+
+    quality_weight NUMERIC(12,4) NOT NULL DEFAULT 1,
+
+    is_fallback BOOLEAN NOT NULL DEFAULT FALSE,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_arcade_routing_priority
+        CHECK (priority >= 0),
+
+    CONSTRAINT chk_arcade_routing_cost_weight
+        CHECK (cost_weight >= 0),
+
+    CONSTRAINT chk_arcade_routing_quality_weight
+        CHECK (quality_weight >= 0)
+);
+
+COMMENT ON TABLE public.arcade_routing_rules IS
+'Controls how ARCADE selects models for requested AI capabilities.';
+
+
+-- ============================================================================
+-- 6. AI REQUESTS
+-- ============================================================================
+-- Stores request metadata.
+--
+-- IMPORTANT:
+--   Do not store raw user prompts or sensitive generated content here.
+--   Content storage will be handled separately with appropriate retention
+--   and privacy controls.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_ai_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE SET NULL,
+
+    user_id UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    capability_id UUID
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE SET NULL,
+
+    provider_id UUID
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE SET NULL,
+
+    model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    request_status TEXT NOT NULL DEFAULT 'queued',
+
+    request_source TEXT,
+
+    started_at TIMESTAMPTZ,
+
+    completed_at TIMESTAMPTZ,
+
+    latency_ms INTEGER,
+
+    input_tokens INTEGER,
+
+    output_tokens INTEGER,
+
+    total_tokens INTEGER,
+
+    estimated_cost NUMERIC(14,8),
+
+    error_code TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_arcade_request_status
+        CHECK (
+            request_status IN (
+                'queued',
+                'processing',
+                'completed',
+                'failed',
+                'cancelled'
+            )
+        )
+);
+
+COMMENT ON TABLE public.arcade_ai_requests IS
+'Metadata and usage information for AI requests processed through ARCADE.';
+
+
+-- ============================================================================
+-- 7. AI USAGE
+-- ============================================================================
+-- Aggregated usage records allow billing, quotas and analytics without
+-- repeatedly calculating usage from individual requests.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_ai_usage (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE SET NULL,
+
+    user_id UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    provider_id UUID
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE SET NULL,
+
+    model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    capability_id UUID
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE SET NULL,
+
+    request_count INTEGER NOT NULL DEFAULT 0,
+
+    input_tokens BIGINT NOT NULL DEFAULT 0,
+
+    output_tokens BIGINT NOT NULL DEFAULT 0,
+
+    total_tokens BIGINT NOT NULL DEFAULT 0,
+
+    estimated_cost NUMERIC(16,8) NOT NULL DEFAULT 0,
+
+    usage_date DATE NOT NULL DEFAULT CURRENT_DATE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_arcade_usage_request_count
+        CHECK (request_count >= 0),
+
+    CONSTRAINT chk_arcade_usage_input_tokens
+        CHECK (input_tokens >= 0),
+
+    CONSTRAINT chk_arcade_usage_output_tokens
+        CHECK (output_tokens >= 0),
+
+    CONSTRAINT chk_arcade_usage_total_tokens
+        CHECK (total_tokens >= 0),
+
+    CONSTRAINT chk_arcade_usage_cost
+        CHECK (estimated_cost >= 0)
+);
+
+COMMENT ON TABLE public.arcade_ai_usage IS
+'Aggregated ARCADE AI usage for quotas, billing and analytics.';
+
+
+-- ============================================================================
+-- 8. INSTITUTION AI QUOTAS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_ai_quotas (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID NOT NULL
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    capability_id UUID
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE CASCADE,
+
+    period_type TEXT NOT NULL DEFAULT 'monthly',
+
+    token_limit BIGINT,
+
+    request_limit BIGINT,
+
+    current_tokens BIGINT NOT NULL DEFAULT 0,
+
+    current_requests BIGINT NOT NULL DEFAULT 0,
+
+    starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    ends_at TIMESTAMPTZ,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_arcade_quota_period
+        CHECK (
+            period_type IN (
+                'daily',
+                'weekly',
+                'monthly',
+                'yearly'
+            )
+        ),
+
+    CONSTRAINT chk_arcade_quota_token_limit
+        CHECK (
+            token_limit IS NULL OR token_limit >= 0
+        ),
+
+    CONSTRAINT chk_arcade_quota_request_limit
+        CHECK (
+            request_limit IS NULL OR request_limit >= 0
+        ),
+
+    CONSTRAINT chk_arcade_quota_current_tokens
+        CHECK (current_tokens >= 0),
+
+    CONSTRAINT chk_arcade_quota_current_requests
+        CHECK (current_requests >= 0)
+);
+
+COMMENT ON TABLE public.arcade_ai_quotas IS
+'Institution-level AI usage limits for ARCADE.';
+
+
+-- ============================================================================
+-- 9. ARCADE API / GATEWAY AUDIT
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_audit_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE SET NULL,
+
+    user_id UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    request_id UUID
+        REFERENCES public.arcade_ai_requests(id)
+        ON DELETE SET NULL,
+
+    action TEXT NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'success',
+
+    metadata JSONB NOT NULL DEFAULT '{}'::JSONB,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_arcade_gateway_audit_status
+        CHECK (
+            status IN (
+                'success',
+                'failure',
+                'blocked'
+            )
+        )
+);
+
+COMMENT ON TABLE public.arcade_gateway_audit_logs IS
+'Audit trail for security and operational events within the ARCADE AI Gateway.';
+
+
+-- ============================================================================
+-- 10. INDEXES
+-- ============================================================================
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_models_provider
+ON public.arcade_ai_models(provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_models_active
+ON public.arcade_ai_models(is_active);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_model_capabilities_model
+ON public.arcade_model_capabilities(model_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_model_capabilities_capability
+ON public.arcade_model_capabilities(capability_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_routing_rules_capability
+ON public.arcade_routing_rules(capability_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_routing_rules_model
+ON public.arcade_routing_rules(model_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_routing_rules_priority
+ON public.arcade_routing_rules(priority);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_requests_institution
+ON public.arcade_ai_requests(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_requests_user
+ON public.arcade_ai_requests(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_requests_status
+ON public.arcade_ai_requests(request_status);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_requests_created
+ON public.arcade_ai_requests(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_usage_institution_date
+ON public.arcade_ai_usage(institution_id, usage_date);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_usage_model_date
+ON public.arcade_ai_usage(model_id, usage_date);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_ai_quotas_institution
+ON public.arcade_ai_quotas(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_audit_institution
+ON public.arcade_gateway_audit_logs(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_audit_request
+ON public.arcade_gateway_audit_logs(request_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_audit_created
+ON public.arcade_gateway_audit_logs(created_at);
+
+
+-- ============================================================================
+-- 11. UPDATED_AT TRIGGERS
+-- ============================================================================
+
+DROP TRIGGER IF EXISTS set_arcade_ai_providers_updated_at
+ON public.arcade_ai_providers;
+
+CREATE TRIGGER set_arcade_ai_providers_updated_at
+BEFORE UPDATE ON public.arcade_ai_providers
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_arcade_ai_models_updated_at
+ON public.arcade_ai_models;
+
+CREATE TRIGGER set_arcade_ai_models_updated_at
+BEFORE UPDATE ON public.arcade_ai_models
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_arcade_capabilities_updated_at
+ON public.arcade_capabilities;
+
+CREATE TRIGGER set_arcade_capabilities_updated_at
+BEFORE UPDATE ON public.arcade_capabilities
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_arcade_routing_rules_updated_at
+ON public.arcade_routing_rules;
+
+CREATE TRIGGER set_arcade_routing_rules_updated_at
+BEFORE UPDATE ON public.arcade_routing_rules
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_arcade_ai_requests_updated_at
+ON public.arcade_ai_requests;
+
+CREATE TRIGGER set_arcade_ai_requests_updated_at
+BEFORE UPDATE ON public.arcade_ai_requests
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_arcade_ai_usage_updated_at
+ON public.arcade_ai_usage;
+
+CREATE TRIGGER set_arcade_ai_usage_updated_at
+BEFORE UPDATE ON public.arcade_ai_usage
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_arcade_ai_quotas_updated_at
+ON public.arcade_ai_quotas;
+
+CREATE TRIGGER set_arcade_ai_quotas_updated_at
+BEFORE UPDATE ON public.arcade_ai_quotas
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+-- ============================================================================
+-- 12. SEED INITIAL AI PROVIDERS
+-- ============================================================================
+-- These are provider definitions only.
+-- NO API KEYS ARE STORED HERE.
+-- ============================================================================
+
+INSERT INTO public.arcade_ai_providers
+    (
+        code,
+        name,
+        description,
+        provider_type
+    )
+VALUES
+(
+    'openai',
+    'OpenAI',
+    'OpenAI AI models.',
+    'external'
+),
+(
+    'google',
+    'Google Gemini',
+    'Google Gemini AI models.',
+    'external'
+),
+(
+    'openrouter',
+    'OpenRouter',
+    'Multi-provider AI model routing service.',
+    'external'
+)
+ON CONFLICT (code) DO NOTHING;
+
+
+-- ============================================================================
+-- 13. SEED INITIAL CAPABILITIES
+-- ============================================================================
+
+INSERT INTO public.arcade_capabilities
+    (
+        code,
+        name,
+        description,
+        capability_type
+    )
+VALUES
+(
+    'chat',
+    'AI Chat',
+    'General conversational AI.',
+    'chat'
+),
+(
+    'reasoning',
+    'Reasoning',
+    'Complex reasoning and problem solving.',
+    'reasoning'
+),
+(
+    'coding',
+    'Coding',
+    'Software development and programming assistance.',
+    'coding'
+),
+(
+    'analysis',
+    'Analysis',
+    'Analysis of structured and unstructured information.',
+    'analysis'
+),
+(
+    'education',
+    'Education',
+    'Educational assistance and academic support.',
+    'education'
+),
+(
+    'summarization',
+    'Summarization',
+    'Summarization of documents and information.',
+    'summarization'
+),
+(
+    'generation',
+    'Content Generation',
+    'Generation of useful text and other supported content.',
+    'generation'
+),
+(
+    'vision',
+    'Vision',
+    'Analysis of supported visual inputs.',
+    'vision'
+),
+(
+    'automation',
+    'Automation',
+    'AI-powered workflow and task automation.',
+    'automation'
+)
+ON CONFLICT (code) DO NOTHING;
+
+
+-- ============================================================================
+-- 14. ENABLE RLS
+-- ============================================================================
+-- Phase 1 deliberately creates NO authenticated policies here.
+-- Gateway/backend operations will use controlled server-side access.
+--
+-- This prevents ordinary client-side users from directly manipulating
+-- provider, routing, quota or usage infrastructure.
+-- ============================================================================
+
+ALTER TABLE public.arcade_ai_providers ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_ai_models ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_capabilities ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_model_capabilities ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_routing_rules ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_ai_requests ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_ai_usage ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_ai_quotas ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_audit_logs ENABLE ROW LEVEL SECURITY;
+
+
+-- ============================================================================
+-- COMPLETE
+-- ============================================================================
+
+COMMIT; 
+========== ARCADE GATEWAY FOUNDATION ========== 
+BEGIN;
+
+-- ============================================================
+-- ACADENCE ARCADE
+-- AI GATEWAY FOUNDATION
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1. AI Gateway Configurations
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_configs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    name TEXT NOT NULL,
+    description TEXT,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    default_provider_id UUID
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE SET NULL,
+
+    default_model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_configs_name_unique
+        UNIQUE (name)
+);
+
+
+-- ------------------------------------------------------------
+-- 2. Gateway Provider Configurations
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_provider_configs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    provider_id UUID NOT NULL
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE CASCADE,
+
+    gateway_config_id UUID NOT NULL
+        REFERENCES public.arcade_gateway_configs(id)
+        ON DELETE CASCADE,
+
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+
+    priority INTEGER NOT NULL DEFAULT 100,
+
+    timeout_ms INTEGER NOT NULL DEFAULT 60000,
+
+    max_retries INTEGER NOT NULL DEFAULT 2,
+
+    supports_streaming BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_provider_configs_unique
+        UNIQUE (gateway_config_id, provider_id),
+
+    CONSTRAINT arcade_gateway_provider_configs_priority_check
+        CHECK (priority >= 0),
+
+    CONSTRAINT arcade_gateway_provider_configs_timeout_check
+        CHECK (timeout_ms > 0),
+
+    CONSTRAINT arcade_gateway_provider_configs_retries_check
+        CHECK (max_retries >= 0)
+);
+
+
+-- ------------------------------------------------------------
+-- 3. Gateway Capability Configuration
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_capability_configs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    gateway_config_id UUID NOT NULL
+        REFERENCES public.arcade_gateway_configs(id)
+        ON DELETE CASCADE,
+
+    capability_id UUID NOT NULL
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE CASCADE,
+
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+
+    default_model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_capability_configs_unique
+        UNIQUE (gateway_config_id, capability_id)
+);
+
+
+-- ------------------------------------------------------------
+-- 4. Gateway Request Attempts
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_request_attempts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    request_id UUID NOT NULL
+        REFERENCES public.arcade_ai_requests(id)
+        ON DELETE CASCADE,
+
+    provider_id UUID
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE SET NULL,
+
+    model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    attempt_number INTEGER NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'started',
+
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    completed_at TIMESTAMPTZ,
+
+    latency_ms INTEGER,
+
+    input_tokens BIGINT DEFAULT 0,
+
+    output_tokens BIGINT DEFAULT 0,
+
+    total_tokens BIGINT DEFAULT 0,
+
+    estimated_cost NUMERIC(18,8) DEFAULT 0,
+
+    error_code TEXT,
+
+    error_message TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_request_attempts_status_check
+        CHECK (
+            status IN (
+                'started',
+                'success',
+                'failed',
+                'timeout',
+                'cancelled'
+            )
+        ),
+
+    CONSTRAINT arcade_gateway_request_attempts_number_check
+        CHECK (attempt_number > 0)
+);
+
+
+-- ------------------------------------------------------------
+-- 5. Gateway Rate Limits
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_rate_limits (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    capability_id UUID
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE CASCADE,
+
+    requests_per_minute INTEGER NOT NULL DEFAULT 30,
+
+    requests_per_hour INTEGER NOT NULL DEFAULT 500,
+
+    tokens_per_minute BIGINT NOT NULL DEFAULT 100000,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_rate_limits_unique
+        UNIQUE (institution_id, capability_id),
+
+    CONSTRAINT arcade_gateway_rate_limits_rpm_check
+        CHECK (requests_per_minute > 0),
+
+    CONSTRAINT arcade_gateway_rate_limits_rph_check
+        CHECK (requests_per_hour > 0),
+
+    CONSTRAINT arcade_gateway_rate_limits_tpm_check
+        CHECK (tokens_per_minute > 0)
+);
+
+
+-- ------------------------------------------------------------
+-- 6. Gateway Block Rules
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_block_rules (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    rule_type TEXT NOT NULL,
+
+    pattern TEXT,
+
+    action TEXT NOT NULL DEFAULT 'block',
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    priority INTEGER NOT NULL DEFAULT 100,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_block_rules_type_check
+        CHECK (
+            rule_type IN (
+                'capability',
+                'provider',
+                'model',
+                'request_source',
+                'content',
+                'institution'
+            )
+        ),
+
+    CONSTRAINT arcade_gateway_block_rules_action_check
+        CHECK (
+            action IN (
+                'block',
+                'warn',
+                'log'
+            )
+        )
+);
+
+
+-- ------------------------------------------------------------
+-- 7. Gateway API Clients
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_clients (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+
+    client_type TEXT NOT NULL DEFAULT 'internal',
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    allowed_capabilities JSONB NOT NULL DEFAULT '[]'::JSONB,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_clients_type_check
+        CHECK (
+            client_type IN (
+                'internal',
+                'web',
+                'mobile',
+                'api',
+                'integration'
+            )
+        )
+);
+
+
+-- ------------------------------------------------------------
+-- 8. Gateway Health Checks
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_health_checks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    provider_id UUID
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE CASCADE,
+
+    model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    status TEXT NOT NULL,
+
+    response_time_ms INTEGER,
+
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    error_code TEXT,
+
+    error_message TEXT,
+
+    CONSTRAINT arcade_gateway_health_checks_status_check
+        CHECK (
+            status IN (
+                'healthy',
+                'degraded',
+                'unhealthy'
+            )
+        )
+);
+
+
+-- ============================================================
+-- INDEXES
+-- ============================================================
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_provider_configs_provider
+ON public.arcade_gateway_provider_configs(provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_provider_configs_gateway
+ON public.arcade_gateway_provider_configs(gateway_config_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_capability_configs_gateway
+ON public.arcade_gateway_capability_configs(gateway_config_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_capability_configs_capability
+ON public.arcade_gateway_capability_configs(capability_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_request_attempts_request
+ON public.arcade_gateway_request_attempts(request_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_request_attempts_provider
+ON public.arcade_gateway_request_attempts(provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_rate_limits_institution
+ON public.arcade_gateway_rate_limits(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_block_rules_active
+ON public.arcade_gateway_block_rules(is_active, priority);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_clients_institution
+ON public.arcade_gateway_clients(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_health_provider
+ON public.arcade_gateway_health_checks(provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_health_checked
+ON public.arcade_gateway_health_checks(checked_at DESC);
+
+
+-- ============================================================
+-- UPDATED_AT TRIGGERS
+-- ============================================================
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_configs_updated_at
+ON public.arcade_gateway_configs;
+
+CREATE TRIGGER trg_arcade_gateway_configs_updated_at
+BEFORE UPDATE ON public.arcade_gateway_configs
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_provider_configs_updated_at
+ON public.arcade_gateway_provider_configs;
+
+CREATE TRIGGER trg_arcade_gateway_provider_configs_updated_at
+BEFORE UPDATE ON public.arcade_gateway_provider_configs
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_capability_configs_updated_at
+ON public.arcade_gateway_capability_configs;
+
+CREATE TRIGGER trg_arcade_gateway_capability_configs_updated_at
+BEFORE UPDATE ON public.arcade_gateway_capability_configs
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_rate_limits_updated_at
+ON public.arcade_gateway_rate_limits;
+
+CREATE TRIGGER trg_arcade_gateway_rate_limits_updated_at
+BEFORE UPDATE ON public.arcade_gateway_rate_limits
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_block_rules_updated_at
+ON public.arcade_gateway_block_rules;
+
+CREATE TRIGGER trg_arcade_gateway_block_rules_updated_at
+BEFORE UPDATE ON public.arcade_gateway_block_rules
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_clients_updated_at
+ON public.arcade_gateway_clients;
+
+CREATE TRIGGER trg_arcade_gateway_clients_updated_at
+BEFORE UPDATE ON public.arcade_gateway_clients
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+-- ============================================================
+-- ROW LEVEL SECURITY
+-- ============================================================
+
+ALTER TABLE public.arcade_gateway_configs ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_provider_configs ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_capability_configs ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_request_attempts ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_rate_limits ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_block_rules ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_clients ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_health_checks ENABLE ROW LEVEL SECURITY;
+
+
+-- ============================================================
+-- SECURITY NOTE
+-- ============================================================
+-- No authenticated-user policies are created here.
+--
+-- ARCADE Gateway configuration and provider routing are
+-- backend/service-role controlled.
+--
+-- API keys and provider secrets MUST NOT be stored in these
+-- tables or exposed to the React frontend.
+--
+-- Secrets will be supplied through backend environment
+-- variables / secure secret storage.
+-- ============================================================
+
+
+-- ============================================================
+-- DEFAULT GATEWAY CONFIGURATION
+-- ============================================================
+
+INSERT INTO public.arcade_gateway_configs (
+    name,
+    description,
+    is_active
+)
+VALUES (
+    'default',
+    'Default ACADENCE ARCADE AI Gateway configuration',
+    TRUE
+)
+ON CONFLICT (name) DO NOTHING;
+
+
+COMMIT; 
+========== ARCADE GATEWAY FIX ========== 
+BEGIN;
+
+-- ============================================================
+-- ACADENCE ARCADE
+-- AI GATEWAY FOUNDATION
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1. AI Gateway Configurations
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_configs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    name TEXT NOT NULL,
+    description TEXT,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    default_provider_id UUID
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE SET NULL,
+
+    default_model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_configs_name_unique
+        UNIQUE (name)
+);
+
+
+-- ------------------------------------------------------------
+-- 2. Gateway Provider Configurations
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_provider_configs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    provider_id UUID NOT NULL
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE CASCADE,
+
+    gateway_config_id UUID NOT NULL
+        REFERENCES public.arcade_gateway_configs(id)
+        ON DELETE CASCADE,
+
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+
+    priority INTEGER NOT NULL DEFAULT 100,
+
+    timeout_ms INTEGER NOT NULL DEFAULT 60000,
+
+    max_retries INTEGER NOT NULL DEFAULT 2,
+
+    supports_streaming BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_provider_configs_unique
+        UNIQUE (gateway_config_id, provider_id),
+
+    CONSTRAINT arcade_gateway_provider_configs_priority_check
+        CHECK (priority >= 0),
+
+    CONSTRAINT arcade_gateway_provider_configs_timeout_check
+        CHECK (timeout_ms > 0),
+
+    CONSTRAINT arcade_gateway_provider_configs_retries_check
+        CHECK (max_retries >= 0)
+);
+
+
+-- ------------------------------------------------------------
+-- 3. Gateway Capability Configuration
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_capability_configs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    gateway_config_id UUID NOT NULL
+        REFERENCES public.arcade_gateway_configs(id)
+        ON DELETE CASCADE,
+
+    capability_id UUID NOT NULL
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE CASCADE,
+
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+
+    default_model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_capability_configs_unique
+        UNIQUE (gateway_config_id, capability_id)
+);
+
+
+-- ------------------------------------------------------------
+-- 4. Gateway Request Attempts
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_request_attempts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    request_id UUID NOT NULL
+        REFERENCES public.arcade_ai_requests(id)
+        ON DELETE CASCADE,
+
+    provider_id UUID
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE SET NULL,
+
+    model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    attempt_number INTEGER NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'started',
+
+    started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    completed_at TIMESTAMPTZ,
+
+    latency_ms INTEGER,
+
+    input_tokens BIGINT DEFAULT 0,
+
+    output_tokens BIGINT DEFAULT 0,
+
+    total_tokens BIGINT DEFAULT 0,
+
+    estimated_cost NUMERIC(18,8) DEFAULT 0,
+
+    error_code TEXT,
+
+    error_message TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_request_attempts_status_check
+        CHECK (
+            status IN (
+                'started',
+                'success',
+                'failed',
+                'timeout',
+                'cancelled'
+            )
+        ),
+
+    CONSTRAINT arcade_gateway_request_attempts_number_check
+        CHECK (attempt_number > 0)
+);
+
+
+-- ------------------------------------------------------------
+-- 5. Gateway Rate Limits
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_rate_limits (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    capability_id UUID
+        REFERENCES public.arcade_capabilities(id)
+        ON DELETE CASCADE,
+
+    requests_per_minute INTEGER NOT NULL DEFAULT 30,
+
+    requests_per_hour INTEGER NOT NULL DEFAULT 500,
+
+    tokens_per_minute BIGINT NOT NULL DEFAULT 100000,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_rate_limits_unique
+        UNIQUE (institution_id, capability_id),
+
+    CONSTRAINT arcade_gateway_rate_limits_rpm_check
+        CHECK (requests_per_minute > 0),
+
+    CONSTRAINT arcade_gateway_rate_limits_rph_check
+        CHECK (requests_per_hour > 0),
+
+    CONSTRAINT arcade_gateway_rate_limits_tpm_check
+        CHECK (tokens_per_minute > 0)
+);
+
+
+-- ------------------------------------------------------------
+-- 6. Gateway Block Rules
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_block_rules (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    rule_type TEXT NOT NULL,
+
+    pattern TEXT,
+
+    action TEXT NOT NULL DEFAULT 'block',
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    priority INTEGER NOT NULL DEFAULT 100,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_block_rules_type_check
+        CHECK (
+            rule_type IN (
+                'capability',
+                'provider',
+                'model',
+                'request_source',
+                'content',
+                'institution'
+            )
+        ),
+
+    CONSTRAINT arcade_gateway_block_rules_action_check
+        CHECK (
+            action IN (
+                'block',
+                'warn',
+                'log'
+            )
+        )
+);
+
+
+-- ------------------------------------------------------------
+-- 7. Gateway API Clients
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_clients (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+
+    client_type TEXT NOT NULL DEFAULT 'internal',
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    allowed_capabilities JSONB NOT NULL DEFAULT '[]'::JSONB,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT arcade_gateway_clients_type_check
+        CHECK (
+            client_type IN (
+                'internal',
+                'web',
+                'mobile',
+                'api',
+                'integration'
+            )
+        )
+);
+
+
+-- ------------------------------------------------------------
+-- 8. Gateway Health Checks
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.arcade_gateway_health_checks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    provider_id UUID
+        REFERENCES public.arcade_ai_providers(id)
+        ON DELETE CASCADE,
+
+    model_id UUID
+        REFERENCES public.arcade_ai_models(id)
+        ON DELETE SET NULL,
+
+    status TEXT NOT NULL,
+
+    response_time_ms INTEGER,
+
+    checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    error_code TEXT,
+
+    error_message TEXT,
+
+    CONSTRAINT arcade_gateway_health_checks_status_check
+        CHECK (
+            status IN (
+                'healthy',
+                'degraded',
+                'unhealthy'
+            )
+        )
+);
+
+
+-- ============================================================
+-- INDEXES
+-- ============================================================
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_provider_configs_provider
+ON public.arcade_gateway_provider_configs(provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_provider_configs_gateway
+ON public.arcade_gateway_provider_configs(gateway_config_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_capability_configs_gateway
+ON public.arcade_gateway_capability_configs(gateway_config_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_capability_configs_capability
+ON public.arcade_gateway_capability_configs(capability_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_request_attempts_request
+ON public.arcade_gateway_request_attempts(request_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_request_attempts_provider
+ON public.arcade_gateway_request_attempts(provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_rate_limits_institution
+ON public.arcade_gateway_rate_limits(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_block_rules_active
+ON public.arcade_gateway_block_rules(is_active, priority);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_clients_institution
+ON public.arcade_gateway_clients(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_health_provider
+ON public.arcade_gateway_health_checks(provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_arcade_gateway_health_checked
+ON public.arcade_gateway_health_checks(checked_at DESC);
+
+
+-- ============================================================
+-- UPDATED_AT TRIGGERS
+-- ============================================================
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_configs_updated_at
+ON public.arcade_gateway_configs;
+
+CREATE TRIGGER trg_arcade_gateway_configs_updated_at
+BEFORE UPDATE ON public.arcade_gateway_configs
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_provider_configs_updated_at
+ON public.arcade_gateway_provider_configs;
+
+CREATE TRIGGER trg_arcade_gateway_provider_configs_updated_at
+BEFORE UPDATE ON public.arcade_gateway_provider_configs
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_capability_configs_updated_at
+ON public.arcade_gateway_capability_configs;
+
+CREATE TRIGGER trg_arcade_gateway_capability_configs_updated_at
+BEFORE UPDATE ON public.arcade_gateway_capability_configs
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_rate_limits_updated_at
+ON public.arcade_gateway_rate_limits;
+
+CREATE TRIGGER trg_arcade_gateway_rate_limits_updated_at
+BEFORE UPDATE ON public.arcade_gateway_rate_limits
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_block_rules_updated_at
+ON public.arcade_gateway_block_rules;
+
+CREATE TRIGGER trg_arcade_gateway_block_rules_updated_at
+BEFORE UPDATE ON public.arcade_gateway_block_rules
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_arcade_gateway_clients_updated_at
+ON public.arcade_gateway_clients;
+
+CREATE TRIGGER trg_arcade_gateway_clients_updated_at
+BEFORE UPDATE ON public.arcade_gateway_clients
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+-- ============================================================
+-- ROW LEVEL SECURITY
+-- ============================================================
+
+ALTER TABLE public.arcade_gateway_configs ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_provider_configs ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_capability_configs ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_request_attempts ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_rate_limits ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_block_rules ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_clients ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.arcade_gateway_health_checks ENABLE ROW LEVEL SECURITY;
+
+
+-- ============================================================
+-- SECURITY NOTE
+-- ============================================================
+-- No authenticated-user policies are created here.
+--
+-- ARCADE Gateway configuration and provider routing are
+-- backend/service-role controlled.
+--
+-- API keys and provider secrets MUST NOT be stored in these
+-- tables or exposed to the React frontend.
+--
+-- Secrets will be supplied through backend environment
+-- variables / secure secret storage.
+-- ============================================================
+
+
+-- ============================================================
+-- DEFAULT GATEWAY CONFIGURATION
+-- ============================================================
+
+INSERT INTO public.arcade_gateway_configs (
+    name,
+    description,
+    is_active
+)
+VALUES (
+    'default',
+    'Default ACADENCE ARCADE AI Gateway configuration',
+    TRUE
+)
+ON CONFLICT (name) DO NOTHING;
+
+
+COMMIT; 
+========== PRODUCT REGISTRY AND ENTITLEMENTS ========== 
+-- ============================================================================
+-- ACADENCE PLATFORM — PRODUCTS & ENTITLEMENTS
+-- Migration: 20260906130113_platform_products_entitlements.sql
+-- ============================================================================
+--
+-- Purpose:
+--   Establish the commercial/product foundation for the ACADENCE ecosystem.
+--
+-- Products can be:
+--   - enabled together as one ecosystem
+--   - sold independently
+--   - attached to institution subscriptions
+--   - controlled through feature entitlements
+--
+-- ============================================================================
+
+BEGIN;
+
+-- ============================================================================
+-- 1. PLATFORM PRODUCTS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.products (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    code TEXT NOT NULL UNIQUE,
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    product_type TEXT NOT NULL DEFAULT 'platform',
+
+    is_core BOOLEAN NOT NULL DEFAULT FALSE,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_products_product_type
+        CHECK (
+            product_type IN (
+                'platform',
+                'module',
+                'service',
+                'addon'
+            )
+        )
+);
+
+COMMENT ON TABLE public.products IS
+'Products and independently sellable services within the ACADENCE ecosystem.';
+
+COMMENT ON COLUMN public.products.code IS
+'Stable machine-readable product identifier.';
+
+COMMENT ON COLUMN public.products.is_core IS
+'Indicates whether the product is part of the core ACADENCE ecosystem.';
+
+
+-- ============================================================================
+-- 2. PRODUCT FEATURES
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.product_features (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    product_id UUID NOT NULL
+        REFERENCES public.products(id)
+        ON DELETE CASCADE,
+
+    code TEXT NOT NULL,
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    feature_type TEXT NOT NULL DEFAULT 'boolean',
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_product_features_type
+        CHECK (
+            feature_type IN (
+                'boolean',
+                'limit',
+                'metered'
+            )
+        ),
+
+    CONSTRAINT uq_product_feature_code
+        UNIQUE(product_id, code)
+);
+
+COMMENT ON TABLE public.product_features IS
+'Individual capabilities that can be granted through product plans or entitlements.';
+
+
+-- ============================================================================
+-- 3. PRODUCT PLANS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.product_plans (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    product_id UUID NOT NULL
+        REFERENCES public.products(id)
+        ON DELETE CASCADE,
+
+    code TEXT NOT NULL,
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    billing_interval TEXT NOT NULL DEFAULT 'monthly',
+
+    price_amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+
+    currency TEXT NOT NULL DEFAULT 'NGN',
+
+    is_free BOOLEAN NOT NULL DEFAULT FALSE,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_product_plans_interval
+        CHECK (
+            billing_interval IN (
+                'one_time',
+                'monthly',
+                'quarterly',
+                'yearly'
+            )
+        ),
+
+    CONSTRAINT chk_product_plans_price
+        CHECK (price_amount >= 0),
+
+    CONSTRAINT uq_product_plan_code
+        UNIQUE(product_id, code)
+);
+
+COMMENT ON TABLE public.product_plans IS
+'Commercial plans available for ACADENCE products.';
+
+
+-- ============================================================================
+-- 4. PLAN FEATURES
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.product_plan_features (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    plan_id UUID NOT NULL
+        REFERENCES public.product_plans(id)
+        ON DELETE CASCADE,
+
+    feature_id UUID NOT NULL
+        REFERENCES public.product_features(id)
+        ON DELETE CASCADE,
+
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+
+    limit_value NUMERIC(14,2),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT uq_plan_feature
+        UNIQUE(plan_id, feature_id)
+);
+
+COMMENT ON TABLE public.product_plan_features IS
+'Defines which features and limits are included in each product plan.';
+
+
+-- ============================================================================
+-- 5. INSTITUTION PRODUCT SUBSCRIPTIONS
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.institution_product_subscriptions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID NOT NULL
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    product_id UUID NOT NULL
+        REFERENCES public.products(id)
+        ON DELETE RESTRICT,
+
+    plan_id UUID
+        REFERENCES public.product_plans(id)
+        ON DELETE SET NULL,
+
+    status TEXT NOT NULL DEFAULT 'active',
+
+    starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    ends_at TIMESTAMPTZ,
+
+    auto_renew BOOLEAN NOT NULL DEFAULT TRUE,
+
+    external_subscription_id TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_institution_product_subscription_status
+        CHECK (
+            status IN (
+                'trialing',
+                'active',
+                'past_due',
+                'paused',
+                'cancelled',
+                'expired'
+            )
+        )
+);
+
+COMMENT ON TABLE public.institution_product_subscriptions IS
+'Connects institutions to ACADENCE products and their commercial plans.';
+
+
+-- ============================================================================
+-- 6. INSTITUTION FEATURE ENTITLEMENTS
+-- ============================================================================
+-- This allows individual features to be granted, restricted, or overridden
+-- independently of the commercial plan.
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.institution_entitlements (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID NOT NULL
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    feature_id UUID NOT NULL
+        REFERENCES public.product_features(id)
+        ON DELETE CASCADE,
+
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+
+    limit_value NUMERIC(14,2),
+
+    starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    ends_at TIMESTAMPTZ,
+
+    source TEXT NOT NULL DEFAULT 'subscription',
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_institution_entitlement_source
+        CHECK (
+            source IN (
+                'subscription',
+                'manual',
+                'trial',
+                'promotion',
+                'system'
+            )
+        )
+);
+
+COMMENT ON TABLE public.institution_entitlements IS
+'Effective institution-level feature access and usage limits.';
+
+
+-- ============================================================================
+-- 7. INDEXES
+-- ============================================================================
+
+CREATE INDEX IF NOT EXISTS idx_products_active
+ON public.products(is_active);
+
+CREATE INDEX IF NOT EXISTS idx_product_features_product
+ON public.product_features(product_id);
+
+CREATE INDEX IF NOT EXISTS idx_product_features_active
+ON public.product_features(is_active);
+
+CREATE INDEX IF NOT EXISTS idx_product_plans_product
+ON public.product_plans(product_id);
+
+CREATE INDEX IF NOT EXISTS idx_product_plans_active
+ON public.product_plans(is_active);
+
+CREATE INDEX IF NOT EXISTS idx_plan_features_plan
+ON public.product_plan_features(plan_id);
+
+CREATE INDEX IF NOT EXISTS idx_plan_features_feature
+ON public.product_plan_features(feature_id);
+
+CREATE INDEX IF NOT EXISTS idx_institution_product_subscriptions_institution
+ON public.institution_product_subscriptions(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_institution_product_subscriptions_product
+ON public.institution_product_subscriptions(product_id);
+
+CREATE INDEX IF NOT EXISTS idx_institution_product_subscriptions_status
+ON public.institution_product_subscriptions(status);
+
+CREATE INDEX IF NOT EXISTS idx_institution_entitlements_institution
+ON public.institution_entitlements(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_institution_entitlements_feature
+ON public.institution_entitlements(feature_id);
+
+
+-- ============================================================================
+-- 8. UPDATED_AT TRIGGERS
+-- ============================================================================
+
+DROP TRIGGER IF EXISTS set_products_updated_at
+ON public.products;
+
+CREATE TRIGGER set_products_updated_at
+BEFORE UPDATE ON public.products
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_product_features_updated_at
+ON public.product_features;
+
+CREATE TRIGGER set_product_features_updated_at
+BEFORE UPDATE ON public.product_features
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_product_plans_updated_at
+ON public.product_plans;
+
+CREATE TRIGGER set_product_plans_updated_at
+BEFORE UPDATE ON public.product_plans
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_product_plan_features_updated_at
+ON public.product_plan_features;
+
+CREATE TRIGGER set_product_plan_features_updated_at
+BEFORE UPDATE ON public.product_plan_features
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_institution_product_subscriptions_updated_at
+ON public.institution_product_subscriptions;
+
+CREATE TRIGGER set_institution_product_subscriptions_updated_at
+BEFORE UPDATE ON public.institution_product_subscriptions
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS set_institution_entitlements_updated_at
+ON public.institution_entitlements;
+
+CREATE TRIGGER set_institution_entitlements_updated_at
+BEFORE UPDATE ON public.institution_entitlements
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+-- ============================================================================
+-- 9. SEED CORE ACADENCE PRODUCTS
+-- ============================================================================
+
+INSERT INTO public.products
+    (code, name, description, product_type, is_core)
+VALUES
+(
+    'academics',
+    'ACADENCE Academics',
+    'Core academic and school management platform.',
+    'platform',
+    TRUE
+),
+(
+    'learn',
+    'ACADENCE Learn',
+    'Learning management and digital learning platform.',
+    'platform',
+    TRUE
+),
+(
+    'assess',
+    'ACADENCE Assess',
+    'Assessment, examinations, grading and evaluation platform.',
+    'platform',
+    TRUE
+),
+(
+    'verify',
+    'ACADENCE Verify',
+    'Academic credential and institutional verification services.',
+    'service',
+    TRUE
+),
+(
+    'arcade',
+    'ACADENCE ARCADE',
+    'AI-powered intelligent workspace and automation platform.',
+    'platform',
+    TRUE
+),
+(
+    'integration',
+    'ACADENCE Integration Platform',
+    'APIs, webhooks and third-party integrations.',
+    'service',
+    TRUE
+),
+(
+    'web_services',
+    'ACADENCE Web Services',
+    'Public-facing web and digital services for institutions.',
+    'service',
+    TRUE
+)
+ON CONFLICT (code) DO NOTHING;
+
+
+-- ============================================================================
+-- 10. SEED INITIAL CORE FEATURES
+-- ============================================================================
+
+INSERT INTO public.product_features
+    (product_id, code, name, description, feature_type)
+SELECT
+    p.id,
+    'core_access',
+    'Core Product Access',
+    'Access to the product.',
+    'boolean'
+FROM public.products p
+WHERE p.code IN (
+    'academics',
+    'learn',
+    'assess',
+    'verify',
+    'arcade',
+    'integration',
+    'web_services'
+)
+ON CONFLICT (product_id, code) DO NOTHING;
+
+
+-- ============================================================================
+-- 11. SEED INITIAL PLANS
+-- ============================================================================
+
+INSERT INTO public.product_plans
+    (
+        product_id,
+        code,
+        name,
+        description,
+        billing_interval,
+        price_amount,
+        currency,
+        is_free
+    )
+SELECT
+    p.id,
+    'free',
+    'Free',
+    'Entry-level access to the product.',
+    'monthly',
+    0,
+    'NGN',
+    TRUE
+FROM public.products p
+WHERE p.is_core = TRUE
+ON CONFLICT (product_id, code) DO NOTHING;
+
+
+-- ============================================================================
+-- 12. CONNECT FREE PLANS TO CORE ACCESS
+-- ============================================================================
+
+INSERT INTO public.product_plan_features
+    (
+        plan_id,
+        feature_id,
+        enabled
+    )
+SELECT
+    pp.id,
+    pf.id,
+    TRUE
+FROM public.product_plans pp
+JOIN public.product_features pf
+    ON pf.product_id = pp.product_id
+   AND pf.code = 'core_access'
+WHERE pp.code = 'free'
+ON CONFLICT (plan_id, feature_id) DO NOTHING;
+
+
+-- ============================================================================
+-- 13. TABLE COMMENTS
+-- ============================================================================
+
+COMMENT ON TABLE public.institution_product_subscriptions IS
+'Institution subscriptions. Products may be activated independently or bundled.';
+
+COMMENT ON TABLE public.institution_entitlements IS
+'Final institution-level feature permissions and limits used by application services.';
+
+
+-- ============================================================================
+-- COMPLETE
+-- ============================================================================
+
+COMMIT; 
+========== INTEGRATION PLATFORM ========== 
+BEGIN;
+
+-- ============================================================
+-- ACADENCE INTEGRATION PLATFORM
+-- External Integrations, Connections, Webhooks & Sync
+--
+-- Existing infrastructure NOT recreated:
+--   api_keys
+--   background_jobs
+--   failed_jobs
+--   notification_queue
+--   audit_logs
+-- ============================================================
+
+
+-- ============================================================
+-- 1. INTEGRATION PROVIDERS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_providers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    code TEXT NOT NULL UNIQUE,
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    provider_type TEXT NOT NULL DEFAULT 'external'
+        CHECK (
+            provider_type IN (
+                'external',
+                'government',
+                'education',
+                'finance',
+                'identity',
+                'communication',
+                'analytics',
+                'storage',
+                'custom',
+                'other'
+            )
+        ),
+
+    website_url TEXT,
+
+    documentation_url TEXT,
+
+    logo_url TEXT,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 2. INTEGRATION DEFINITIONS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_definitions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    provider_id UUID NOT NULL
+        REFERENCES public.integration_providers(id)
+        ON DELETE CASCADE,
+
+    code TEXT NOT NULL,
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    integration_type TEXT NOT NULL DEFAULT 'api'
+        CHECK (
+            integration_type IN (
+                'api',
+                'oauth',
+                'webhook',
+                'file_import',
+                'file_export',
+                'database',
+                'sftp',
+                'custom'
+            )
+        ),
+
+    configuration_schema JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    supported_operations JSONB NOT NULL DEFAULT '[]'::jsonb,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE (provider_id, code)
+);
+
+
+-- ============================================================
+-- 3. INSTITUTION INTEGRATIONS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.institution_integrations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID NOT NULL
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    integration_definition_id UUID NOT NULL
+        REFERENCES public.integration_definitions(id)
+        ON DELETE RESTRICT,
+
+    name TEXT NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'inactive'
+        CHECK (
+            status IN (
+                'inactive',
+                'pending',
+                'active',
+                'paused',
+                'error',
+                'revoked'
+            )
+        ),
+
+    configuration JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    external_account_id TEXT,
+
+    connected_at TIMESTAMPTZ,
+
+    last_success_at TIMESTAMPTZ,
+
+    last_error_at TIMESTAMPTZ,
+
+    last_error_message TEXT,
+
+    created_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    updated_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 4. INTEGRATION CONNECTIONS
+--
+-- Represents individual authenticated connections.
+--
+-- IMPORTANT:
+-- Secrets/tokens should NOT be stored directly in ordinary
+-- JSON configuration.
+-- Use a secure secret manager/environment-backed system.
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_connections (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_integration_id UUID NOT NULL
+        REFERENCES public.institution_integrations(id)
+        ON DELETE CASCADE,
+
+    connection_type TEXT NOT NULL
+        CHECK (
+            connection_type IN (
+                'api_key',
+                'oauth2',
+                'basic_auth',
+                'bearer',
+                'service_account',
+                'custom'
+            )
+        ),
+
+    external_connection_id TEXT,
+
+    secret_reference TEXT,
+
+    access_scopes JSONB NOT NULL DEFAULT '[]'::jsonb,
+
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (
+            status IN (
+                'pending',
+                'active',
+                'expired',
+                'revoked',
+                'error'
+            )
+        ),
+
+    expires_at TIMESTAMPTZ,
+
+    last_used_at TIMESTAMPTZ,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 5. INTEGRATION ENDPOINTS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_endpoints (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_integration_id UUID NOT NULL
+        REFERENCES public.institution_integrations(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+
+    endpoint_type TEXT NOT NULL DEFAULT 'api'
+        CHECK (
+            endpoint_type IN (
+                'api',
+                'webhook',
+                'callback',
+                'health_check'
+            )
+        ),
+
+    url TEXT NOT NULL,
+
+    http_method TEXT NOT NULL DEFAULT 'POST'
+        CHECK (
+            http_method IN (
+                'GET',
+                'POST',
+                'PUT',
+                'PATCH',
+                'DELETE'
+            )
+        ),
+
+    headers JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    timeout_ms INTEGER NOT NULL DEFAULT 10000
+        CHECK (timeout_ms > 0),
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 6. WEBHOOK ENDPOINTS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_webhook_endpoints (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID NOT NULL
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+
+    endpoint_url TEXT NOT NULL UNIQUE,
+
+    secret_reference TEXT,
+
+    subscribed_events JSONB NOT NULL DEFAULT '[]'::jsonb,
+
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (
+            status IN (
+                'active',
+                'paused',
+                'disabled'
+            )
+        ),
+
+    retry_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+
+    max_retries INTEGER NOT NULL DEFAULT 5
+        CHECK (
+            max_retries >= 0
+        ),
+
+    created_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 7. WEBHOOK DELIVERIES
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_webhook_deliveries (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    webhook_endpoint_id UUID NOT NULL
+        REFERENCES public.integration_webhook_endpoints(id)
+        ON DELETE CASCADE,
+
+    event_type TEXT NOT NULL,
+
+    event_id TEXT,
+
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    attempt_number INTEGER NOT NULL DEFAULT 1
+        CHECK (attempt_number > 0),
+
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (
+            status IN (
+                'pending',
+                'processing',
+                'delivered',
+                'failed',
+                'cancelled'
+            )
+        ),
+
+    response_status_code INTEGER,
+
+    response_body TEXT,
+
+    error_message TEXT,
+
+    scheduled_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    delivered_at TIMESTAMPTZ,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 8. INTEGRATION SYNC JOBS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_sync_jobs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID NOT NULL
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    institution_integration_id UUID NOT NULL
+        REFERENCES public.institution_integrations(id)
+        ON DELETE CASCADE,
+
+    direction TEXT NOT NULL
+        CHECK (
+            direction IN (
+                'import',
+                'export',
+                'bidirectional'
+            )
+        ),
+
+    resource_type TEXT NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'queued'
+        CHECK (
+            status IN (
+                'queued',
+                'running',
+                'completed',
+                'failed',
+                'cancelled'
+            )
+        ),
+
+    records_processed INTEGER NOT NULL DEFAULT 0
+        CHECK (records_processed >= 0),
+
+    records_created INTEGER NOT NULL DEFAULT 0
+        CHECK (records_created >= 0),
+
+    records_updated INTEGER NOT NULL DEFAULT 0
+        CHECK (records_updated >= 0),
+
+    records_failed INTEGER NOT NULL DEFAULT 0
+        CHECK (records_failed >= 0),
+
+    error_message TEXT,
+
+    started_at TIMESTAMPTZ,
+
+    completed_at TIMESTAMPTZ,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 9. DATA SYNC RECORDS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_sync_records (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    sync_job_id UUID NOT NULL
+        REFERENCES public.integration_sync_jobs(id)
+        ON DELETE CASCADE,
+
+    resource_type TEXT NOT NULL,
+
+    local_record_id UUID,
+
+    external_record_id TEXT,
+
+    operation TEXT NOT NULL
+        CHECK (
+            operation IN (
+                'create',
+                'update',
+                'delete',
+                'skip',
+                'error'
+            )
+        ),
+
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (
+            status IN (
+                'pending',
+                'success',
+                'failed',
+                'skipped'
+            )
+        ),
+
+    error_message TEXT,
+
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 10. INTEGRATION API REQUEST LOGS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_api_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    institution_integration_id UUID
+        REFERENCES public.institution_integrations(id)
+        ON DELETE SET NULL,
+
+    endpoint_id UUID
+        REFERENCES public.integration_endpoints(id)
+        ON DELETE SET NULL,
+
+    direction TEXT NOT NULL
+        CHECK (
+            direction IN (
+                'outbound',
+                'inbound'
+            )
+        ),
+
+    http_method TEXT,
+
+    status TEXT NOT NULL
+        CHECK (
+            status IN (
+                'success',
+                'failure',
+                'timeout',
+                'blocked'
+            )
+        ),
+
+    status_code INTEGER,
+
+    latency_ms INTEGER
+        CHECK (
+            latency_ms IS NULL
+            OR latency_ms >= 0
+        ),
+
+    request_id TEXT,
+
+    error_code TEXT,
+
+    error_message TEXT,
+
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 11. INTEGRATION MAPPINGS
+--
+-- Maps ACADENCE fields to external system fields.
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_mappings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_integration_id UUID NOT NULL
+        REFERENCES public.institution_integrations(id)
+        ON DELETE CASCADE,
+
+    resource_type TEXT NOT NULL,
+
+    local_field TEXT NOT NULL,
+
+    external_field TEXT NOT NULL,
+
+    transformation_type TEXT NOT NULL DEFAULT 'direct'
+        CHECK (
+            transformation_type IN (
+                'direct',
+                'constant',
+                'lookup',
+                'expression',
+                'custom'
+            )
+        ),
+
+    transformation_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    is_required BOOLEAN NOT NULL DEFAULT FALSE,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE (
+        institution_integration_id,
+        resource_type,
+        local_field,
+        external_field
+    )
+);
+
+
+-- ============================================================
+-- 12. INTEGRATION EVENTS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.integration_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    institution_integration_id UUID
+        REFERENCES public.institution_integrations(id)
+        ON DELETE SET NULL,
+
+    event_type TEXT NOT NULL,
+
+    event_source TEXT,
+
+    event_key TEXT,
+
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    processed BOOLEAN NOT NULL DEFAULT FALSE,
+
+    processed_at TIMESTAMPTZ,
+
+    error_message TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- INDEXES
+-- ============================================================
+
+CREATE INDEX IF NOT EXISTS idx_integration_definitions_provider
+    ON public.integration_definitions(provider_id);
+
+CREATE INDEX IF NOT EXISTS idx_institution_integrations_institution
+    ON public.institution_integrations(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_institution_integrations_definition
+    ON public.institution_integrations(integration_definition_id);
+
+CREATE INDEX IF NOT EXISTS idx_institution_integrations_status
+    ON public.institution_integrations(status);
+
+
+CREATE INDEX IF NOT EXISTS idx_integration_connections_integration
+    ON public.integration_connections(institution_integration_id);
+
+CREATE INDEX IF NOT EXISTS idx_integration_connections_status
+    ON public.integration_connections(status);
+
+
+CREATE INDEX IF NOT EXISTS idx_integration_endpoints_integration
+    ON public.integration_endpoints(institution_integration_id);
+
+
+CREATE INDEX IF NOT EXISTS idx_webhook_endpoints_institution
+    ON public.integration_webhook_endpoints(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_endpoints_status
+    ON public.integration_webhook_endpoints(status);
+
+
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_endpoint
+    ON public.integration_webhook_deliveries(webhook_endpoint_id);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_status
+    ON public.integration_webhook_deliveries(status);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_scheduled
+    ON public.integration_webhook_deliveries(scheduled_at);
+
+
+CREATE INDEX IF NOT EXISTS idx_sync_jobs_institution
+    ON public.integration_sync_jobs(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_sync_jobs_integration
+    ON public.integration_sync_jobs(institution_integration_id);
+
+CREATE INDEX IF NOT EXISTS idx_sync_jobs_status
+    ON public.integration_sync_jobs(status);
+
+
+CREATE INDEX IF NOT EXISTS idx_sync_records_job
+    ON public.integration_sync_records(sync_job_id);
+
+CREATE INDEX IF NOT EXISTS idx_sync_records_external
+    ON public.integration_sync_records(external_record_id);
+
+
+CREATE INDEX IF NOT EXISTS idx_api_logs_institution
+    ON public.integration_api_logs(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_api_logs_integration
+    ON public.integration_api_logs(institution_integration_id);
+
+CREATE INDEX IF NOT EXISTS idx_api_logs_created
+    ON public.integration_api_logs(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_api_logs_status
+    ON public.integration_api_logs(status);
+
+
+CREATE INDEX IF NOT EXISTS idx_integration_mappings_integration
+    ON public.integration_mappings(institution_integration_id);
+
+CREATE INDEX IF NOT EXISTS idx_integration_mappings_resource
+    ON public.integration_mappings(resource_type);
+
+
+CREATE INDEX IF NOT EXISTS idx_integration_events_institution
+    ON public.integration_events(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_integration_events_integration
+    ON public.integration_events(institution_integration_id);
+
+CREATE INDEX IF NOT EXISTS idx_integration_events_processed
+    ON public.integration_events(processed);
+
+CREATE INDEX IF NOT EXISTS idx_integration_events_created
+    ON public.integration_events(created_at);
+
+
+-- ============================================================
+-- UPDATED_AT TRIGGERS
+-- ============================================================
+
+DROP TRIGGER IF EXISTS trg_integration_providers_updated_at
+ON public.integration_providers;
+
+CREATE TRIGGER trg_integration_providers_updated_at
+BEFORE UPDATE ON public.integration_providers
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_integration_definitions_updated_at
+ON public.integration_definitions;
+
+CREATE TRIGGER trg_integration_definitions_updated_at
+BEFORE UPDATE ON public.integration_definitions
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_institution_integrations_updated_at
+ON public.institution_integrations;
+
+CREATE TRIGGER trg_institution_integrations_updated_at
+BEFORE UPDATE ON public.institution_integrations
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_integration_connections_updated_at
+ON public.integration_connections;
+
+CREATE TRIGGER trg_integration_connections_updated_at
+BEFORE UPDATE ON public.integration_connections
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_integration_endpoints_updated_at
+ON public.integration_endpoints;
+
+CREATE TRIGGER trg_integration_endpoints_updated_at
+BEFORE UPDATE ON public.integration_endpoints
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_webhook_endpoints_updated_at
+ON public.integration_webhook_endpoints;
+
+CREATE TRIGGER trg_webhook_endpoints_updated_at
+BEFORE UPDATE ON public.integration_webhook_endpoints
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_webhook_deliveries_updated_at
+ON public.integration_webhook_deliveries;
+
+CREATE TRIGGER trg_webhook_deliveries_updated_at
+BEFORE UPDATE ON public.integration_webhook_deliveries
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_sync_jobs_updated_at
+ON public.integration_sync_jobs;
+
+CREATE TRIGGER trg_sync_jobs_updated_at
+BEFORE UPDATE ON public.integration_sync_jobs
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_sync_records_updated_at
+ON public.integration_sync_records;
+
+CREATE TRIGGER trg_sync_records_updated_at
+BEFORE UPDATE ON public.integration_sync_records
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_integration_mappings_updated_at
+ON public.integration_mappings;
+
+CREATE TRIGGER trg_integration_mappings_updated_at
+BEFORE UPDATE ON public.integration_mappings
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+-- ============================================================
+-- SEED CORE INTEGRATION PROVIDER CATEGORIES
+-- ============================================================
+
+INSERT INTO public.integration_providers (
+    code,
+    name,
+    description,
+    provider_type
+)
+VALUES
+(
+    'custom_api',
+    'Custom API',
+    'Generic external API integration.',
+    'custom'
+),
+(
+    'education_platform',
+    'Education Platform',
+    'External education and academic platforms.',
+    'education'
+),
+(
+    'government_education',
+    'Government Education',
+    'Government education and regulatory systems.',
+    'government'
+),
+(
+    'payment_platform',
+    'Payment Platform',
+    'External payment and financial services.',
+    'finance'
+),
+(
+    'identity_provider',
+    'Identity Provider',
+    'External authentication and identity services.',
+    'identity'
+),
+(
+    'communication_platform',
+    'Communication Platform',
+    'External email, SMS and communication services.',
+    'communication'
+)
+ON CONFLICT (code) DO NOTHING;
+
+
+-- ============================================================
+-- ROW LEVEL SECURITY
+-- ============================================================
+
+ALTER TABLE public.integration_providers
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_definitions
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.institution_integrations
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_connections
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_endpoints
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_webhook_endpoints
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_webhook_deliveries
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_sync_jobs
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_sync_records
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_api_logs
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_mappings
+    ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.integration_events
+    ENABLE ROW LEVEL SECURITY;
+
+
+-- ============================================================
+-- SECURITY NOTE
+-- ============================================================
+-- No broad authenticated policies are created here.
+--
+-- Integration credentials, webhook secrets and external
+-- connection data must be controlled by backend services.
+--
+-- Tenant/user/role access will be added in the centralized
+-- ACADENCE security layer.
+--
+-- Never store raw API secrets in ordinary JSON configuration.
+-- ============================================================
+
+
+COMMIT; 
+========== WEB SERVICES ========== 
+BEGIN;
+
+-- ============================================================
+-- ACADENCE WEB SERVICES FOUNDATION
+-- API platform, developer applications, scopes, versions,
+-- routes, service accounts, access grants, usage and rate limits
+-- ============================================================
+
+
+-- ============================================================
+-- 1. API APPLICATIONS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_applications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+    client_id TEXT NOT NULL UNIQUE,
+
+    description TEXT,
+
+    application_type TEXT NOT NULL DEFAULT 'partner'
+        CHECK (
+            application_type IN (
+                'internal',
+                'partner',
+                'public',
+                'service'
+            )
+        ),
+
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (
+            status IN (
+                'active',
+                'suspended',
+                'revoked',
+                'disabled'
+            )
+        ),
+
+    redirect_uris JSONB NOT NULL DEFAULT '[]'::jsonb,
+    allowed_origins JSONB NOT NULL DEFAULT '[]'::jsonb,
+
+    created_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 2. API SCOPES
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_scopes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    description TEXT,
+
+    resource TEXT NOT NULL,
+    action TEXT NOT NULL,
+
+    is_system BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 3. APPLICATION SCOPES
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_application_scopes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    application_id UUID NOT NULL
+        REFERENCES public.web_api_applications(id)
+        ON DELETE CASCADE,
+
+    scope_id UUID NOT NULL
+        REFERENCES public.web_api_scopes(id)
+        ON DELETE CASCADE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE(application_id, scope_id)
+);
+
+
+-- ============================================================
+-- 4. SERVICE ACCOUNTS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_service_accounts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    application_id UUID NOT NULL
+        REFERENCES public.web_api_applications(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+
+    auth_type TEXT NOT NULL DEFAULT 'api_key'
+        CHECK (
+            auth_type IN (
+                'api_key',
+                'oauth2',
+                'service_token'
+            )
+        ),
+
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (
+            status IN (
+                'active',
+                'suspended',
+                'revoked',
+                'expired'
+            )
+        ),
+
+    last_used_at TIMESTAMPTZ,
+    expires_at TIMESTAMPTZ,
+
+    created_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 5. API VERSIONS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_versions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    name TEXT NOT NULL,
+    code TEXT NOT NULL UNIQUE,
+
+    base_path TEXT NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (
+            status IN (
+                'draft',
+                'active',
+                'deprecated',
+                'retired'
+            )
+        ),
+
+    release_date DATE,
+    sunset_date DATE,
+
+    description TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 6. API ROUTES
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_routes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    api_version_id UUID NOT NULL
+        REFERENCES public.web_api_versions(id)
+        ON DELETE CASCADE,
+
+    route TEXT NOT NULL,
+
+    method TEXT NOT NULL
+        CHECK (
+            method IN (
+                'GET',
+                'POST',
+                'PUT',
+                'PATCH',
+                'DELETE',
+                'OPTIONS'
+            )
+        ),
+
+    resource TEXT NOT NULL,
+
+    required_scopes JSONB NOT NULL DEFAULT '[]'::jsonb,
+
+    rate_limit_per_minute INTEGER,
+    rate_limit_per_hour INTEGER,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE(api_version_id, method, route)
+);
+
+
+-- ============================================================
+-- 7. API ACCESS GRANTS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_access_grants (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    application_id UUID NOT NULL
+        REFERENCES public.web_api_applications(id)
+        ON DELETE CASCADE,
+
+    service_account_id UUID
+        REFERENCES public.web_api_service_accounts(id)
+        ON DELETE CASCADE,
+
+    scope_id UUID NOT NULL
+        REFERENCES public.web_api_scopes(id)
+        ON DELETE CASCADE,
+
+    status TEXT NOT NULL DEFAULT 'active'
+        CHECK (
+            status IN (
+                'active',
+                'revoked',
+                'expired'
+            )
+        ),
+
+    starts_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ,
+
+    granted_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 8. API REQUEST LOGS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_request_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE SET NULL,
+
+    application_id UUID
+        REFERENCES public.web_api_applications(id)
+        ON DELETE SET NULL,
+
+    service_account_id UUID
+        REFERENCES public.web_api_service_accounts(id)
+        ON DELETE SET NULL,
+
+    route_id UUID
+        REFERENCES public.web_api_routes(id)
+        ON DELETE SET NULL,
+
+    request_id TEXT,
+
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+
+    status_code INTEGER,
+
+    latency_ms INTEGER,
+
+    request_bytes BIGINT,
+    response_bytes BIGINT,
+
+    error_code TEXT,
+    error_message TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+-- ============================================================
+-- 9. API USAGE
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_usage (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    application_id UUID
+        REFERENCES public.web_api_applications(id)
+        ON DELETE CASCADE,
+
+    service_account_id UUID
+        REFERENCES public.web_api_service_accounts(id)
+        ON DELETE CASCADE,
+
+    api_version_id UUID
+        REFERENCES public.web_api_versions(id)
+        ON DELETE SET NULL,
+
+    period_start TIMESTAMPTZ NOT NULL,
+    period_end TIMESTAMPTZ NOT NULL,
+
+    request_count BIGINT NOT NULL DEFAULT 0,
+    success_count BIGINT NOT NULL DEFAULT 0,
+    error_count BIGINT NOT NULL DEFAULT 0,
+
+    total_latency_ms BIGINT NOT NULL DEFAULT 0,
+
+    data_in_bytes BIGINT NOT NULL DEFAULT 0,
+    data_out_bytes BIGINT NOT NULL DEFAULT 0,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CHECK (period_end > period_start)
+);
+
+
+-- ============================================================
+-- 10. API RATE LIMITS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_rate_limits (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    application_id UUID
+        REFERENCES public.web_api_applications(id)
+        ON DELETE CASCADE,
+
+    scope_id UUID
+        REFERENCES public.web_api_scopes(id)
+        ON DELETE CASCADE,
+
+    requests_per_minute INTEGER,
+    requests_per_hour INTEGER,
+    requests_per_day INTEGER,
+
+    burst_limit INTEGER,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CHECK (
+        requests_per_minute IS NULL
+        OR requests_per_minute > 0
+    ),
+
+    CHECK (
+        requests_per_hour IS NULL
+        OR requests_per_hour > 0
+    ),
+
+    CHECK (
+        requests_per_day IS NULL
+        OR requests_per_day > 0
+    ),
+
+    CHECK (
+        burst_limit IS NULL
+        OR burst_limit > 0
+    )
+);
+
+
+-- ============================================================
+-- INDEXES
+-- ============================================================
+
+CREATE INDEX IF NOT EXISTS idx_web_api_applications_institution
+    ON public.web_api_applications(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_applications_status
+    ON public.web_api_applications(status);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_application_scopes_application
+    ON public.web_api_application_scopes(application_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_application_scopes_scope
+    ON public.web_api_application_scopes(scope_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_service_accounts_institution
+    ON public.web_api_service_accounts(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_service_accounts_application
+    ON public.web_api_service_accounts(application_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_service_accounts_status
+    ON public.web_api_service_accounts(status);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_routes_version
+    ON public.web_api_routes(api_version_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_routes_resource
+    ON public.web_api_routes(resource);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_access_grants_application
+    ON public.web_api_access_grants(application_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_access_grants_service_account
+    ON public.web_api_access_grants(service_account_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_access_grants_scope
+    ON public.web_api_access_grants(scope_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_request_logs_institution
+    ON public.web_api_request_logs(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_request_logs_application
+    ON public.web_api_request_logs(application_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_request_logs_created_at
+    ON public.web_api_request_logs(created_at);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_request_logs_request_id
+    ON public.web_api_request_logs(request_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_usage_institution
+    ON public.web_api_usage(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_usage_application
+    ON public.web_api_usage(application_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_usage_period
+    ON public.web_api_usage(period_start, period_end);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_rate_limits_institution
+    ON public.web_api_rate_limits(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_rate_limits_application
+    ON public.web_api_rate_limits(application_id);
+
+
+-- ============================================================
+-- UPDATED_AT TRIGGERS
+-- ============================================================
+
+DROP TRIGGER IF EXISTS trg_web_api_applications_updated_at
+ON public.web_api_applications;
+
+CREATE TRIGGER trg_web_api_applications_updated_at
+BEFORE UPDATE ON public.web_api_applications
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_web_api_scopes_updated_at
+ON public.web_api_scopes;
+
+CREATE TRIGGER trg_web_api_scopes_updated_at
+BEFORE UPDATE ON public.web_api_scopes
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_web_api_service_accounts_updated_at
+ON public.web_api_service_accounts;
+
+CREATE TRIGGER trg_web_api_service_accounts_updated_at
+BEFORE UPDATE ON public.web_api_service_accounts
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_web_api_versions_updated_at
+ON public.web_api_versions;
+
+CREATE TRIGGER trg_web_api_versions_updated_at
+BEFORE UPDATE ON public.web_api_versions
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_web_api_routes_updated_at
+ON public.web_api_routes;
+
+CREATE TRIGGER trg_web_api_routes_updated_at
+BEFORE UPDATE ON public.web_api_routes
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_web_api_access_grants_updated_at
+ON public.web_api_access_grants;
+
+CREATE TRIGGER trg_web_api_access_grants_updated_at
+BEFORE UPDATE ON public.web_api_access_grants
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_web_api_usage_updated_at
+ON public.web_api_usage;
+
+CREATE TRIGGER trg_web_api_usage_updated_at
+BEFORE UPDATE ON public.web_api_usage
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+DROP TRIGGER IF EXISTS trg_web_api_rate_limits_updated_at
+ON public.web_api_rate_limits;
+
+CREATE TRIGGER trg_web_api_rate_limits_updated_at
+BEFORE UPDATE ON public.web_api_rate_limits
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+-- ============================================================
+-- ROW LEVEL SECURITY
+-- Backend/service-role controlled.
+-- No broad authenticated policies are created here.
+-- ============================================================
+
+ALTER TABLE public.web_api_applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_scopes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_application_scopes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_service_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_routes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_access_grants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_request_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_usage ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.web_api_rate_limits ENABLE ROW LEVEL SECURITY;
+
+
+-- ============================================================
+-- SEED CORE API SCOPES
+-- ============================================================
+
+INSERT INTO public.web_api_scopes
+    (code, name, description, resource, action, is_system)
+VALUES
+    (
+        'academics.read',
+        'Read Academics',
+        'Read academic data and records.',
+        'academics',
+        'read',
+        TRUE
+    ),
+    (
+        'academics.write',
+        'Write Academics',
+        'Create and modify academic data.',
+        'academics',
+        'write',
+        TRUE
+    ),
+    (
+        'learn.read',
+        'Read Learn',
+        'Read learning content and progress.',
+        'learn',
+        'read',
+        TRUE
+    ),
+    (
+        'learn.write',
+        'Write Learn',
+        'Create and modify learning data.',
+        'learn',
+        'write',
+        TRUE
+    ),
+    (
+        'assess.read',
+        'Read Assess',
+        'Read assessment data.',
+        'assess',
+        'read',
+        TRUE
+    ),
+    (
+        'assess.write',
+        'Write Assess',
+        'Create and modify assessment data.',
+        'assess',
+        'write',
+        TRUE
+    ),
+    (
+        'verify.read',
+        'Read Verify',
+        'Read credential and verification information.',
+        'verify',
+        'read',
+        TRUE
+    ),
+    (
+        'integration.read',
+        'Read Integrations',
+        'Read integration configuration and status.',
+        'integration',
+        'read',
+        TRUE
+    ),
+    (
+        'integration.write',
+        'Write Integrations',
+        'Create and modify integrations.',
+        'integration',
+        'write',
+        TRUE
+    ),
+    (
+        'arcade.use',
+        'Use ARCADE',
+        'Access permitted ARCADE AI capabilities.',
+        'arcade',
+        'use',
+        TRUE
+    )
+ON CONFLICT (code) DO NOTHING;
+
+
+-- ============================================================
+-- SEED API V1
+-- ============================================================
+
+INSERT INTO public.web_api_versions
+    (
+        name,
+        code,
+        base_path,
+        status,
+        release_date,
+        description
+    )
+VALUES
+    (
+        'API Version 1',
+        'v1',
+        '/api/v1',
+        'active',
+        CURRENT_DATE,
+        'Initial ACADENCE public API version.'
+    )
+ON CONFLICT (code) DO NOTHING;
+
+
+COMMIT; 
+========== WEB SERVICES SECURITY ========== 
+BEGIN;
+
+-- ============================================================
+-- ACADENCE WEB SERVICES SECURITY FOUNDATION
+-- RBAC + API Scope Authorization + Tenant Security
+-- ============================================================
+
+
+-- ============================================================
+-- 1. API APPLICATION SECURITY SETTINGS
+-- ============================================================
+
+ALTER TABLE public.web_api_applications
+ADD COLUMN IF NOT EXISTS require_mfa BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE public.web_api_applications
+ADD COLUMN IF NOT EXISTS ip_allowlist JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+ALTER TABLE public.web_api_applications
+ADD COLUMN IF NOT EXISTS require_https BOOLEAN NOT NULL DEFAULT TRUE;
+
+
+-- ============================================================
+-- 2. API ACCESS GRANTS SECURITY
+-- ============================================================
+
+CREATE INDEX IF NOT EXISTS idx_web_api_access_grants_institution
+    ON public.web_api_access_grants(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_access_grants_status
+    ON public.web_api_access_grants(status);
+
+
+-- ============================================================
+-- 3. SERVICE ACCOUNT SECURITY
+-- ============================================================
+
+ALTER TABLE public.web_api_service_accounts
+ADD COLUMN IF NOT EXISTS last_authenticated_at TIMESTAMPTZ;
+
+ALTER TABLE public.web_api_service_accounts
+ADD COLUMN IF NOT EXISTS failed_authentication_count INTEGER
+    NOT NULL DEFAULT 0;
+
+ALTER TABLE public.web_api_service_accounts
+ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ;
+
+
+-- ============================================================
+-- 4. SECURITY EVENTS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_security_events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE SET NULL,
+
+    application_id UUID
+        REFERENCES public.web_api_applications(id)
+        ON DELETE SET NULL,
+
+    service_account_id UUID
+        REFERENCES public.web_api_service_accounts(id)
+        ON DELETE SET NULL,
+
+    user_id UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    event_type TEXT NOT NULL,
+
+    severity TEXT NOT NULL DEFAULT 'info'
+        CHECK (
+            severity IN (
+                'info',
+                'warning',
+                'critical'
+            )
+        ),
+
+    ip_address INET,
+
+    user_agent TEXT,
+
+    request_id TEXT,
+
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+CREATE INDEX IF NOT EXISTS idx_web_api_security_events_institution
+    ON public.web_api_security_events(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_security_events_application
+    ON public.web_api_security_events(application_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_security_events_service_account
+    ON public.web_api_security_events(service_account_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_security_events_user
+    ON public.web_api_security_events(user_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_security_events_type
+    ON public.web_api_security_events(event_type);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_security_events_created_at
+    ON public.web_api_security_events(created_at);
+
+
+-- ============================================================
+-- 5. API SECURITY POLICIES
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_security_policies (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+
+    description TEXT,
+
+    require_authentication BOOLEAN NOT NULL DEFAULT TRUE,
+
+    require_https BOOLEAN NOT NULL DEFAULT TRUE,
+
+    require_rbac BOOLEAN NOT NULL DEFAULT TRUE,
+
+    require_scope BOOLEAN NOT NULL DEFAULT TRUE,
+
+    allow_service_accounts BOOLEAN NOT NULL DEFAULT TRUE,
+
+    allow_user_access BOOLEAN NOT NULL DEFAULT TRUE,
+
+    max_failed_attempts INTEGER NOT NULL DEFAULT 5,
+
+    lockout_minutes INTEGER NOT NULL DEFAULT 15,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CHECK (max_failed_attempts > 0),
+    CHECK (lockout_minutes > 0)
+);
+
+
+CREATE INDEX IF NOT EXISTS idx_web_api_security_policies_institution
+    ON public.web_api_security_policies(institution_id);
+
+
+-- ============================================================
+-- 6. RBAC → API SCOPE MAPPING
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_role_scopes (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    role_id UUID NOT NULL
+        REFERENCES public.roles(id)
+        ON DELETE CASCADE,
+
+    scope_id UUID NOT NULL
+        REFERENCES public.web_api_scopes(id)
+        ON DELETE CASCADE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE(role_id, scope_id)
+);
+
+
+CREATE INDEX IF NOT EXISTS idx_web_api_role_scopes_role
+    ON public.web_api_role_scopes(role_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_role_scopes_scope
+    ON public.web_api_role_scopes(scope_id);
+
+
+-- ============================================================
+-- 7. RBAC → APPLICATION ACCESS
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS public.web_api_role_applications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    role_id UUID NOT NULL
+        REFERENCES public.roles(id)
+        ON DELETE CASCADE,
+
+    application_id UUID NOT NULL
+        REFERENCES public.web_api_applications(id)
+        ON DELETE CASCADE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE(role_id, application_id)
+);
+
+
+CREATE INDEX IF NOT EXISTS idx_web_api_role_applications_role
+    ON public.web_api_role_applications(role_id);
+
+CREATE INDEX IF NOT EXISTS idx_web_api_role_applications_application
+    ON public.web_api_role_applications(application_id);
+
+
+-- ============================================================
+-- 8. RLS HELPER FUNCTION
+--
+-- SECURITY DEFINER is used so authorization checks can safely
+-- inspect RBAC tables without exposing those tables directly.
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION public.user_has_api_scope(
+    requested_scope TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+
+    RETURN EXISTS (
+        SELECT 1
+        FROM public.user_roles ur
+        INNER JOIN public.web_api_role_scopes wrs
+            ON wrs.role_id = ur.role_id
+        INNER JOIN public.web_api_scopes was
+            ON was.id = wrs.scope_id
+        WHERE ur.user_id = auth.uid()
+          AND was.code = requested_scope
+          AND was.is_active = TRUE
+    );
+
+END;
+$$;
+
+
+-- ============================================================
+-- 9. INSTITUTION-SCOPED API ACCESS HELPER
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION public.user_has_api_institution_access(
+    target_institution_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+
+    IF target_institution_id IS NULL THEN
+        RETURN FALSE;
+    END IF;
+
+    RETURN EXISTS (
+        SELECT 1
+        FROM public.user_roles ur
+        WHERE ur.user_id = auth.uid()
+          AND ur.institution_id = target_institution_id
+    );
+
+END;
+$$;
+
+
+-- ============================================================
+-- 10. API APPLICATION ACCESS HELPER
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION public.user_can_access_api_application(
+    target_application_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+
+    RETURN EXISTS (
+        SELECT 1
+        FROM public.web_api_role_applications wra
+        INNER JOIN public.user_roles ur
+            ON ur.role_id = wra.role_id
+        INNER JOIN public.web_api_applications waa
+            ON waa.id = wra.application_id
+        WHERE ur.user_id = auth.uid()
+          AND wra.application_id = target_application_id
+          AND waa.status = 'active'
+          AND (
+              waa.institution_id IS NULL
+              OR ur.institution_id = waa.institution_id
+          )
+    );
+
+END;
+$$;
+
+
+-- ============================================================
+-- 11. RLS
+-- ============================================================
+
+ALTER TABLE public.web_api_security_events
+ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.web_api_security_policies
+ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.web_api_role_scopes
+ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.web_api_role_applications
+ENABLE ROW LEVEL SECURITY;
+
+
+-- ============================================================
+-- 12. SECURE USER ACCESS TO APPLICATIONS
+-- ============================================================
+
+DROP POLICY IF EXISTS web_api_applications_select
+ON public.web_api_applications;
+
+CREATE POLICY web_api_applications_select
+ON public.web_api_applications
+FOR SELECT
+TO authenticated
+USING (
+    public.user_can_access_api_application(id)
+);
+
+
+-- ============================================================
+-- 13. SECURE APPLICATION SCOPES
+-- ============================================================
+
+DROP POLICY IF EXISTS web_api_application_scopes_select
+ON public.web_api_application_scopes;
+
+CREATE POLICY web_api_application_scopes_select
+ON public.web_api_application_scopes
+FOR SELECT
+TO authenticated
+USING (
+    public.user_can_access_api_application(application_id)
+);
+
+
+-- ============================================================
+-- 14. SECURE SERVICE ACCOUNTS
+-- ============================================================
+
+DROP POLICY IF EXISTS web_api_service_accounts_select
+ON public.web_api_service_accounts;
+
+CREATE POLICY web_api_service_accounts_select
+ON public.web_api_service_accounts
+FOR SELECT
+TO authenticated
+USING (
+    public.user_can_access_api_application(application_id)
+);
+
+
+-- ============================================================
+-- 15. SECURE ACCESS GRANTS
+-- ============================================================
+
+DROP POLICY IF EXISTS web_api_access_grants_select
+ON public.web_api_access_grants;
+
+CREATE POLICY web_api_access_grants_select
+ON public.web_api_access_grants
+FOR SELECT
+TO authenticated
+USING (
+    public.user_can_access_api_application(application_id)
+);
+
+
+-- ============================================================
+-- 16. SECURE SECURITY EVENTS
+-- ============================================================
+
+DROP POLICY IF EXISTS web_api_security_events_select
+ON public.web_api_security_events;
+
+CREATE POLICY web_api_security_events_select
+ON public.web_api_security_events
+FOR SELECT
+TO authenticated
+USING (
+    institution_id IS NOT NULL
+    AND public.user_has_api_institution_access(institution_id)
+);
+
+
+-- ============================================================
+-- 17. SECURITY POLICIES
+-- ============================================================
+
+DROP POLICY IF EXISTS web_api_security_policies_select
+ON public.web_api_security_policies;
+
+CREATE POLICY web_api_security_policies_select
+ON public.web_api_security_policies
+FOR SELECT
+TO authenticated
+USING (
+    institution_id IS NOT NULL
+    AND public.user_has_api_institution_access(institution_id)
+);
+
+
+-- ============================================================
+-- 18. RBAC SCOPE POLICIES
+-- ============================================================
+
+DROP POLICY IF EXISTS web_api_role_scopes_select
+ON public.web_api_role_scopes;
+
+CREATE POLICY web_api_role_scopes_select
+ON public.web_api_role_scopes
+FOR SELECT
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.user_roles ur
+        WHERE ur.user_id = auth.uid()
+          AND ur.role_id = web_api_role_scopes.role_id
+    )
+);
+
+
+-- ============================================================
+-- 19. RBAC APPLICATION POLICIES
+-- ============================================================
+
+DROP POLICY IF EXISTS web_api_role_applications_select
+ON public.web_api_role_applications;
+
+CREATE POLICY web_api_role_applications_select
+ON public.web_api_role_applications
+FOR SELECT
+TO authenticated
+USING (
+    EXISTS (
+        SELECT 1
+        FROM public.user_roles ur
+        WHERE ur.user_id = auth.uid()
+          AND ur.role_id = web_api_role_applications.role_id
+    )
+);
+
+
+-- ============================================================
+-- 20. UPDATED_AT TRIGGER
+-- ============================================================
+
+DROP TRIGGER IF EXISTS trg_web_api_security_policies_updated_at
+ON public.web_api_security_policies;
+
+CREATE TRIGGER trg_web_api_security_policies_updated_at
+BEFORE UPDATE ON public.web_api_security_policies
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+
+-- ============================================================
+-- 21. SECURITY COMMENTS
+-- ============================================================
+
+COMMENT ON FUNCTION public.user_has_api_scope IS
+'Checks whether the authenticated user has an RBAC role granting the requested API scope.';
+
+COMMENT ON FUNCTION public.user_has_api_institution_access IS
+'Checks whether the authenticated user has a role scoped to the requested institution.';
+
+COMMENT ON FUNCTION public.user_can_access_api_application IS
+'Checks whether the authenticated user has an RBAC role authorized to access an API application.';
+
+COMMENT ON TABLE public.web_api_security_events IS
+'Security audit events for API authentication, authorization, rate limiting and other security actions.';
+
+COMMENT ON TABLE public.web_api_role_scopes IS
+'Maps ACADENCE RBAC roles to Web Services API scopes.';
+
+COMMENT ON TABLE public.web_api_role_applications IS
+'Maps ACADENCE RBAC roles to permitted Web Services applications.';
+
+
+COMMIT;de 
+========== API ENTRY POINT ========== 
+import { requireAuth } from "../_shared/auth.ts";
+import {
+  handleCors,
+  errorResponse,
+} from "../_shared/response.ts";
+import { unauthorized } from "../_shared/errors.ts";
+import { routeRequest } from "./router.ts";
+
+Deno.serve(async (req: Request) => {
+  try {
+    const corsResponse = handleCors(req);
+
+    if (corsResponse) {
+      return corsResponse;
+    }
+
+    let user;
+
+    try {
+      user = await requireAuth(req);
+    } catch {
+      throw unauthorized();
+    }
+
+    return await routeRequest({
+      req,
+      user,
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}); 
+========== API AUTHORIZATION HELPERS ========== 
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { forbidden } from "./errors.ts";
+
+function getAdminClient() {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+const secretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+
+if (!secretKeys) {
+  throw new Error("Supabase secret keys are not configured");
+}
+
+const parsedSecretKeys = JSON.parse(secretKeys);
+const secretKey = parsedSecretKeys["default"];
+  if (!supabaseUrl || !secretKey) {
+    throw new Error("Supabase environment is not configured");
+  }
+
+  return createClient(supabaseUrl, secretKey);
+}
+
+export async function requireInstitutionAccess(
+  userId: string,
+  institutionId: string,
+): Promise<void> {
+  const supabase = getAdminClient();
+
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("institution_id", institutionId)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("Unable to verify institution access");
+  }
+
+  if (!data) {
+    throw forbidden(
+      "You do not have access to this institution",
+    );
+  }
+}
+
+export async function requireRole(
+  userId: string,
+  institutionId: string,
+  allowedRoles: string[],
+): Promise<void> {
+  const supabase = getAdminClient();
+
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .eq("institution_id", institutionId)
+    .in("role", allowedRoles)
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("Unable to verify user role");
+  }
+
+  if (!data) {
+    throw forbidden("Insufficient permissions");
+  }
+}
+
+
+export async function requirePermission(
+  userId: string,
+  institutionId: string,
+  permissionName: string,
+): Promise<void> {
+  const supabase = getAdminClient();
+
+  const { data, error } = await supabase
+    .from("user_roles")
+    .select(`
+      id,
+      role_id,
+      roles!inner (
+        id,
+        role_permissions!inner (
+          permissions!inner (
+            name
+          )
+        )
+      )
+    `)
+    .eq("user_id", userId)
+    .eq("institution_id", institutionId)
+    .eq(
+      "roles.role_permissions.permissions.name",
+      permissionName,
+    )
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("Unable to verify permission");
+  }
+
+  if (!data) {
+    throw forbidden(
+      `Permission required: ${permissionName}`,
+    );
+  }
+} 
+========== API RESPONSE HELPERS ========== 
+import { ApiError } from "./errors.ts";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods":
+    "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+};
+
+export function jsonResponse(
+  data: unknown,
+  status = 200,
+): Response {
+  return new Response(
+    JSON.stringify(data),
+    {
+      status,
+      headers: {
+        ...corsHeaders,
+        "Content-Type": "application/json",
+      },
+    },
+  );
+}
+
+export function errorResponse(
+  error: unknown,
+): Response {
+  if (error instanceof ApiError) {
+    return jsonResponse(
+      {
+        success: false,
+        error: {
+          code: error.code,
+          message: error.message,
+        },
+      },
+      error.status,
+    );
+  }
+
+  console.error("Unexpected API error:", error);
+
+  return jsonResponse(
+    {
+      success: false,
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "An unexpected error occurred",
+      },
+    },
+    500,
+  );
+}
+
+export function handleCors(
+  req: Request,
+): Response | null {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", {
+      headers: corsHeaders,
+    });
+  }
+
+  return null;
+}

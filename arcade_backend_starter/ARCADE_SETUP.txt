@@ -1,0 +1,38 @@
+ACADENCE ARCADE backend starter
+
+1. Copy the files under supabase/functions/api/ into the matching paths in your project.
+   Do not overwrite router.ts automatically.
+
+2. Edit supabase/functions/api/router.ts:
+   Add:
+     import { handleArcadeRoute } from "./arcade.ts";
+   near the other handler imports.
+   Inside routeRequest(), after the TEHRA dispatch and before the Studio dispatch, add:
+     const arcadeResponse = await handleArcadeRoute(context);
+     if (arcadeResponse) return arcadeResponse;
+
+3. Set Edge Function secrets in the Supabase project:
+   OPENAI_API_KEY
+   GEMINI_API_KEY (or GOOGLE_API_KEY)
+   OPENROUTER_API_KEY
+   ARCADE_SITE_URL (optional)
+   Use the Supabase Dashboard Edge Function Secrets page or `supabase secrets set KEY=value`.
+   Never commit keys to source control or return them to the browser.
+
+4. Validate:
+   npx deno check supabase\functions\api\arcade.ts
+   npx deno check supabase\functions\api\index.ts
+
+5. Deploy only after validation:
+   supabase functions deploy api
+
+Endpoints:
+  GET  /functions/v1/api/api/v1/arcade/health
+  POST /functions/v1/api/api/v1/arcade/chat
+
+The API's authenticated entry point already enforces user authentication. Chat also checks institution membership and scopes conversations to the authenticated user.
+
+Important limitations:
+- This is the initial chat and LangGraph integration, not a complete production agent runtime.
+- Knowledge collection helpers are provided, but document parsing, chunking, ingestion workers, embedding writes, and a vector-match SQL RPC still need to be implemented before retrieval-augmented generation is live.
+- The migration should be verified as present in the REMOTE migration list before deploying code that uses its tables.

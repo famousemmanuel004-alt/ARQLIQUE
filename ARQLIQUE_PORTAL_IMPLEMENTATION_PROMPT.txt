@@ -1,0 +1,83 @@
+You are the senior React, TypeScript and Supabase implementation engineer for ARQLIQUE.
+
+TASK:
+Complete the existing Administrator Portal and Student Portal using the existing project infrastructure.
+
+IMPORTANT EXISTING FILES — PRESERVE AND EXTEND:
+- acadence-app/src/App.tsx
+- acadence-app/src/portals.ts
+- acadence-app/src/PortalWorkspace.tsx
+- acadence-app/src/PortalAccessGate.tsx
+- acadence-app/src/lib/auth.ts
+- acadence-app/src/lib/portalAccess.ts
+- acadence-app/src/lib/portalPreference.ts
+- acadence-app/src/pages/AcademicsPage.tsx
+- Existing global CSS and theme infrastructure.
+
+EXISTING INFRASTRUCTURE:
+- React + TypeScript + Vite.
+- Supabase authentication and database.
+- Existing institution memberships and user_roles.
+- Existing RBAC and authorization.
+- Existing institution context and tenant isolation.
+- Existing shared portal layout and centralized routing.
+- Existing global dark/light theme.
+- Existing ARQLIQUE navy, blue and cyan design system.
+
+STRICT PRESERVATION RULES:
+1. Do not rebuild existing infrastructure.
+2. Do not replace working authentication, routing, database or authorization.
+3. Preserve the role identifiers exactly: institution_admin, teacher, student and parent.
+4. Do not rename institution_admin to administrator.
+5. Do not break Teacher or Parent portals.
+6. Do not invent database tables, API endpoints or backend functionality.
+7. Do not create fake records or pretend operations succeeded.
+8. Do not weaken RLS, RBAC, membership verification or tenant isolation.
+9. Keep the existing Academics implementation intact.
+10. Reuse existing components and dependencies wherever possible.
+
+PORTALS TO IMPLEMENT:
+
+ADMINISTRATOR:
+Overview, Admissions, Students, Staff, Classes, Academics, Timetables, Attendance, Assessments, Finance, Reports, Access Management and Institution Settings.
+
+STUDENT:
+Overview, My Subjects, Timetable, Assignments, Assessments, Results, Attendance, Learning Materials, Virtual Classes, Academic Progress and Notifications.
+
+YOUR REQUIRED OUTPUT:
+
+PART 1 — FILE PLAN
+List every existing file that must be modified.
+List every new file that must be created.
+Give the exact Windows project-relative path for each file.
+Clearly distinguish existing files from new files.
+
+PART 2 — COMPLETE CODE
+Generate complete, unabridged code for every new file.
+For existing files, provide complete replacement code only when absolutely necessary.
+Otherwise provide precise code additions and identify their exact insertion locations.
+Never omit code with phrases such as "rest unchanged", ellipses or hidden sections.
+
+PART 3 — PASTE INSTRUCTIONS
+For every code block, state:
+- Exact file path.
+- Whether the file is new or existing.
+- Whether to create, replace or insert code.
+- Exact location where the code must be pasted.
+- Whether existing code must be preserved.
+
+PART 4 — COMPATIBILITY
+Ensure imports, exports, types, component names and paths match.
+Use existing dependencies.
+Do not introduce unnecessary packages.
+Respect the existing global theme.
+
+PART 5 — VERIFICATION
+Provide the exact CMD commands to verify TypeScript and build the frontend.
+Identify any genuine backend work still outstanding.
+
+Do not deploy anything.
+
+Work incrementally and organize the response so I can create or edit files one at a time without confusion.
+
+The objective is to extend ARQLIQUE's existing working infrastructure, not replace it.

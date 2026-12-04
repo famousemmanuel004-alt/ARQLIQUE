@@ -1,0 +1,72 @@
+ARQLIQUE ADMINISTRATOR AND STUDENT PORTAL AUDIT
+PROJECT FILE INVENTORY
+acadence-app\src\academicspage.css
+acadence-app\src\AcademicsPage.tsx
+acadence-app\src\PortalAccessGate.tsx
+acadence-app\src\portals.ts
+acadence-app\src\PortalWorkspace.tsx
+acadence-app\src\lib\auth.ts
+acadence-app\src\lib\portalAccess.ts
+acadence-app\src\lib\portalPreference.ts
+acadence-app\src\pages\academics.css
+acadence-app\src\pages\AcademicsPage.tsx
+acadence-app\src\pages\authpage.css
+acadence-app\src\pages\AuthPage.tsx
+APP ROUTING AND PORTAL REFERENCES
+acadence-app\src\lib\portalPreference.ts:1 export interface PortalPreference {
+acadence-app\src\lib\portalPreference.ts:11 export function savePortalPreference(
+acadence-app\src\lib\portalPreference.ts:12 preference: PortalPreference,
+acadence-app\src\lib\portalPreference.ts:21 } satisfies PortalPreference),
+acadence-app\src\lib\portalPreference.ts:28 export function getPortalPreference(): PortalPreference | null {
+acadence-app\src\lib\portalPreference.ts:44 clearPortalPreference();
+acadence-app\src\lib\portalPreference.ts:48 const value = parsed as PortalPreference;
+acadence-app\src\lib\portalPreference.ts:62 clearPortalPreference();
+acadence-app\src\lib\portalPreference.ts:70 clearPortalPreference();
+acadence-app\src\lib\portalPreference.ts:75 export function clearPortalPreference(): void {
+acadence-app\src\pages\AcademicsPage.tsx:56 export default function AcademicsPage() {
+acadence-app\src\AcademicsPage.tsx:15 import "./academicspage.css";
+acadence-app\src\AcademicsPage.tsx:49 export default function AcademicsPage() {
+acadence-app\src\App.tsx:4 import AcademicsPage from  "./pages/AcademicsPage";
+acadence-app\src\App.tsx:6 import PortalAccessGate from "./PortalAccessGate";
+acadence-app\src\App.tsx:236 const [activePage, setActivePage] = useState("Overview");
+acadence-app\src\App.tsx:368 setActivePage(page);
+acadence-app\src\App.tsx:392 (product) => product.name === activePage,
+acadence-app\src\App.tsx:397 (activePage === "My activity"
+acadence-app\src\App.tsx:399 : activePage === "Settings"
+acadence-app\src\App.tsx:401 : activePage === "Help & support"
+acadence-app\src\App.tsx:403 : activePage === "Explore products"
+acadence-app\src\App.tsx:504 activePage === "Overview" ? "active" : ""
+acadence-app\src\App.tsx:515 activePage === "My Portal" ? "active" : ""
+acadence-app\src\App.tsx:526 activePage === "My activity" ? "active" : ""
+acadence-app\src\App.tsx:542 activePage === product.name ? "active" : ""
+acadence-app\src\App.tsx:563 activePage === "Settings" ? "active" : ""
+acadence-app\src\App.tsx:574 activePage === "Help & support" ? "active" : ""
+acadence-app\src\App.tsx:631 <strong>{activePage}</strong>
+acadence-app\src\App.tsx:666 setActivePage("Overview");
+acadence-app\src\App.tsx:746 {activePage === "My Portal" ? (
+acadence-app\src\App.tsx:747 <PortalAccessGate />
+acadence-app\src\App.tsx:748 ) : activePage === "Academics" ? (
+acadence-app\src\App.tsx:749 <AcademicsPage />
+acadence-app\src\App.tsx:750 ) : activePage === "ARCADE" ? (
+acadence-app\src\App.tsx:752 ) : activePage === "Studio" ? (
+acadence-app\src\App.tsx:754 ) : activePage === "Overview" ||
+acadence-app\src\App.tsx:755 activePage === "Explore products" ? (
+acadence-app\src\App.tsx:1355 <h1>{activePage}</h1>
+acadence-app\src\App.tsx:1359 ? `Your ${activePage} workspace will live here, connected to the ARQLIQUE ecosystem.`
+acadence-app\src\App.tsx:1360 : activePage === "Settings"
+acadence-app\src\App.tsx:1362 : activePage === "My activity"
+acadence-app\src\App.tsx:1364 : activePage === "Help & support"
+acadence-app\src\PortalAccessGate.tsx:29 export default function PortalAccessGate() {
+acadence-app\src\portals.ts:24 title: "Administrator Portal",
+acadence-app\src\portals.ts:152 title: "Student Portal",
+acadence-app\src\PortalWorkspace.tsx:65 const [activePage, setActivePage] = useState("Overview");
+acadence-app\src\PortalWorkspace.tsx:82 (item) => item.label === activePage,
+acadence-app\src\PortalWorkspace.tsx:133 const selected = activePage === item.label;
+acadence-app\src\PortalWorkspace.tsx:143 setActivePage(item.label);
+acadence-app\src\PortalWorkspace.tsx:173 <strong>{activePage}</strong>
+acadence-app\src\PortalWorkspace.tsx:184 {activePage === "Overview"
+acadence-app\src\PortalWorkspace.tsx:186 : activePage}
+acadence-app\src\PortalWorkspace.tsx:189 {activePage === "Overview"
+acadence-app\src\PortalWorkspace.tsx:200 {activePage === "Overview" ? (
+acadence-app\src\PortalWorkspace.tsx:217 onClick={() => setActivePage(item.label)}
+acadence-app\src\PortalWorkspace.tsx:234 <h2>{activePage}</h2>

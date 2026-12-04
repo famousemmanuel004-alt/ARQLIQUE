@@ -1,0 +1,911 @@
+
+/* =========================================================
+   ARQLIQUE AUTHENTICATION PAGE
+   Complete responsive authentication stylesheet
+========================================================= */
+
+.acadence-auth-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #f4f7fc;
+  color: #17233f;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.acadence-auth-page *,
+.acadence-auth-page *::before,
+.acadence-auth-page *::after {
+  box-sizing: border-box;
+}
+
+/* =========================================================
+   HEADER
+========================================================= */
+
+.acadence-auth-header {
+  min-height: 76px;
+  padding: 14px clamp(20px, 6vw, 88px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  background: #fff;
+  border-bottom: 1px solid #e1e8f2;
+}
+
+.acadence-auth-brand {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.acadence-auth-logo {
+  display: block;
+  width: 175px;
+  height: 48px;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.acadence-auth-header-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #71809a;
+  font-size: 13px;
+}
+
+.acadence-text-button {
+  border: 0;
+  padding: 3px 0;
+  background: transparent;
+  color: #3478f6;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.acadence-text-button:hover {
+  color: #205bd0;
+}
+
+/* =========================================================
+   MAIN LAYOUT
+========================================================= */
+
+.acadence-auth-main {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px;
+}
+
+.acadence-auth-card {
+  width: 100%;
+  max-width: 1060px;
+  display: grid;
+  grid-template-columns: 0.95fr 1.05fr;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid #e1e8f2;
+  border-radius: 28px;
+  box-shadow: 0 24px 80px #101a3514;
+}
+
+/* =========================================================
+   BRAND PANEL
+========================================================= */
+
+.acadence-auth-brand-panel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  padding: 58px 48px;
+  color: #fff;
+  background: linear-gradient(
+    145deg,
+    #101a35 0%,
+    #19294a 65%,
+    #183d67 100%
+  );
+}
+
+.acadence-auth-brand-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+}
+
+.acadence-auth-orb {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+}
+
+.acadence-auth-orb-one {
+  top: -90px;
+  right: -100px;
+  width: 260px;
+  height: 260px;
+  background: #35d6e81a;
+  filter: blur(3px);
+}
+
+.acadence-auth-orb-two {
+  bottom: -85px;
+  left: -75px;
+  width: 220px;
+  height: 220px;
+  border: 1px solid #ffffff17;
+}
+
+.acadence-auth-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 34px;
+  padding: 10px 15px;
+  border: 1px solid #ffffff29;
+  border-radius: 100px;
+  background: #ffffff0f;
+  color: #d8e8ff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.acadence-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffd166;
+  box-shadow: 0 0 12px #ffd166;
+}
+
+.acadence-auth-brand-panel h1 {
+  max-width: 420px;
+  margin: 0 0 22px;
+  color: #fff;
+  font-size: clamp(34px, 4vw, 46px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -1.8px;
+}
+
+.acadence-auth-brand-panel h1 span {
+  display: block;
+  background: linear-gradient(90deg, #35d6e8, #83b7ff);
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.acadence-auth-intro {
+  max-width: 390px;
+  margin: 0 0 38px;
+  color: #b8c8e0;
+  font-size: 14px;
+  line-height: 1.9;
+}
+
+/* =========================================================
+   BENEFITS
+========================================================= */
+
+.acadence-auth-benefits {
+  display: grid;
+  gap: 25px;
+}
+
+.acadence-auth-benefit {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.acadence-benefit-icon {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: #35d6e8;
+  border: 1px solid #35d6e833;
+  border-radius: 11px;
+  background: #35d6e81f;
+}
+
+.acadence-auth-benefit strong {
+  display: block;
+  margin: 1px 0 6px;
+  color: #fff;
+  font-size: 13px;
+}
+
+.acadence-auth-benefit p {
+  margin: 0;
+  color: #9fb2ce;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.acadence-auth-panel-footer {
+  margin-top: 45px;
+  padding-top: 24px;
+  border-top: 1px solid #ffffff1f;
+  color: #8fa5c5;
+  font-size: 10px;
+  letter-spacing: 0.7px;
+}
+
+/* =========================================================
+   FORM PANEL
+========================================================= */
+
+.acadence-auth-form-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 52px clamp(24px, 5vw, 62px);
+}
+
+.acadence-auth-form {
+  width: 100%;
+  max-width: 400px;
+}
+
+.acadence-auth-form-heading {
+  margin-bottom: 29px;
+}
+
+.acadence-auth-kicker {
+  display: block;
+  margin-bottom: 13px;
+  color: #3478f6;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.7px;
+}
+
+.acadence-auth-form-heading h2 {
+  margin: 0 0 11px;
+  color: #17233f;
+  font-size: clamp(27px, 3vw, 34px);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -1px;
+}
+
+.acadence-auth-form-heading p {
+  margin: 0;
+  color: #71809a;
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+/* =========================================================
+   FORM FIELDS
+========================================================= */
+
+.acadence-auth-fields {
+  display: grid;
+  gap: 20px;
+}
+
+.acadence-auth-field {
+  display: grid;
+  gap: 9px;
+  color: #273650;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.acadence-auth-input-wrap {
+  min-height: 51px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 14px;
+  border: 1px solid #e1e8f2;
+  border-radius: 12px;
+  background: #fff;
+  color: #71809a;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.acadence-auth-input-wrap:focus-within {
+  border-color: #3478f6;
+  box-shadow: 0 0 0 3px #3478f61c;
+}
+
+.acadence-auth-input-wrap > svg {
+  flex: 0 0 auto;
+}
+
+.acadence-auth-input {
+  width: 100%;
+  min-width: 0;
+  padding: 14px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #17233f;
+  font: inherit;
+  font-size: 13px;
+}
+
+.acadence-auth-input::placeholder {
+  color: #a0abc0;
+}
+
+.acadence-password-toggle {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: #71809a;
+  cursor: pointer;
+}
+
+.acadence-password-toggle:hover {
+  color: #3478f6;
+}
+
+.acadence-field-error {
+  color: #c43d4b;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* =========================================================
+   FORGOT PASSWORD
+========================================================= */
+
+.acadence-auth-forgot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -8px;
+}
+
+.acadence-auth-back {
+  border: 0;
+  background: transparent;
+  color: #3478f6;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.acadence-auth-back:hover {
+  color: #205bd0;
+}
+
+/* =========================================================
+   SUBMIT BUTTON
+========================================================= */
+
+.acadence-auth-submit {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(100deg, #3478f6, #4168e8);
+  box-shadow: 0 8px 20px #3478f638;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.acadence-auth-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 25px #3478f64d;
+}
+
+.acadence-auth-submit:disabled,
+.acadence-social-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   LOADING SPINNER
+========================================================= */
+
+.acadence-spinner {
+  width: 17px;
+  height: 17px;
+  display: inline-block;
+  border: 2px solid #ffffff80;
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: acadence-spin 700ms linear infinite;
+}
+
+@keyframes acadence-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =========================================================
+   NOTIFICATIONS
+========================================================= */
+
+.acadence-auth-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 13px 14px;
+  border: 1px solid #e1e8f2;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.acadence-notice-success {
+  border-color: #b7e6d0;
+  background: #effbf5;
+  color: #176747;
+}
+
+.acadence-notice-error {
+  border-color: #f1c4c9;
+  background: #fff3f4;
+  color: #a72f3b;
+}
+
+.acadence-notice-info {
+  background: #eff6ff;
+  color: #2455a4;
+}
+
+.acadence-auth-notice button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 19px;
+  cursor: pointer;
+}
+
+/* =========================================================
+   SOCIAL AUTHENTICATION - GOOGLE ONLY
+========================================================= */
+
+.acadence-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin: 30px 0 20px;
+}
+
+.acadence-auth-divider span {
+  flex: 1;
+  height: 1px;
+  background: #e1e8f2;
+}
+
+.acadence-auth-divider p {
+  margin: 0;
+  color: #71809a;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  white-space: nowrap;
+}
+
+.acadence-auth-socials {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.acadence-social-button {
+  width: 100%;
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border: 1px solid #e1e8f2;
+  border-radius: 12px;
+  background: #fff;
+  color: #17233f;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.acadence-social-button:hover:not(:disabled) {
+  border-color: #a8b9d4;
+  background: #f8faff;
+}
+
+/* =========================================================
+   ACCOUNT SWITCH
+========================================================= */
+
+.acadence-auth-switch {
+  margin: 27px 0 0;
+  color: #71809a;
+  font-size: 12px;
+  text-align: center;
+}
+
+/* =========================================================
+   SECURITY INDICATOR
+========================================================= */
+
+.acadence-auth-security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 31px;
+  color: #71809a;
+  font-size: 10px;
+}
+
+.acadence-auth-security svg {
+  color: #269b79;
+}
+
+/* =========================================================
+   SIGN-UP POLICY
+========================================================= */
+
+.acadence-auth-policy {
+  margin: 0;
+  color: #71809a;
+  font-size: 10px;
+  line-height: 1.8;
+}
+
+/* =========================================================
+   FOOTER
+========================================================= */
+
+.acadence-auth-footer {
+  padding: 23px;
+  border-top: 1px solid #e1e8f2;
+  background: #fff;
+  color: #71809a;
+  font-size: 10px;
+  text-align: center;
+}
+
+/* =========================================================
+   TABLET
+========================================================= */
+
+@media (max-width: 850px) {
+  .acadence-auth-card {
+    max-width: 580px;
+    grid-template-columns: 1fr;
+  }
+
+  .acadence-auth-brand-panel {
+    padding: 36px;
+  }
+
+  .acadence-auth-brand-panel h1 {
+    font-size: 37px;
+  }
+
+  .acadence-auth-intro {
+    margin-bottom: 25px;
+  }
+
+  .acadence-auth-benefits {
+    gap: 17px;
+  }
+
+  .acadence-auth-panel-footer {
+    margin-top: 28px;
+  }
+
+  .acadence-auth-form-panel {
+    padding: 38px 32px;
+  }
+}
+
+/* =========================================================
+   MOBILE
+========================================================= */
+
+@media (max-width: 520px) {
+  .acadence-auth-header {
+    min-height: 66px;
+    padding: 12px 17px;
+  }
+
+  .acadence-auth-logo {
+    width: 145px;
+    height: 42px;
+  }
+
+  .acadence-auth-header-action {
+    gap: 8px;
+  }
+
+  .acadence-auth-header-action > span {
+    display: none;
+  }
+
+  .acadence-auth-main {
+    padding: 20px 12px;
+  }
+
+  .acadence-auth-card {
+    border-radius: 19px;
+  }
+
+  .acadence-auth-brand-panel {
+    padding: 30px 24px;
+  }
+
+  .acadence-auth-brand-panel h1 {
+    font-size: 34px;
+  }
+
+  .acadence-auth-form-panel {
+    padding: 34px 22px;
+  }
+
+  .acadence-social-button {
+    font-size: 12px;
+  }
+}
+
+/* =========================================================
+   ACCESSIBILITY
+========================================================= */
+
+.acadence-auth-page button:focus-visible,
+.acadence-auth-page a:focus-visible,
+.acadence-auth-page input:focus-visible {
+  outline: 3px solid #3478f655;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .acadence-auth-page *,
+  .acadence-auth-page *::before,
+  .acadence-auth-page *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+
+/* =========================================================
+   ARQLIQUE EMAIL OTP VERIFICATION
+========================================================= */
+
+.acadence-auth-otp-description {
+  display: grid;
+  gap: 8px;
+  padding: 15px;
+  border: 1px solid #dce8fb;
+  border-radius: 12px;
+  background: #f3f7ff;
+  color: #71809a;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.acadence-auth-otp-description p {
+  margin: 0;
+}
+
+.acadence-auth-otp-description strong {
+  color: #17233f;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.acadence-auth-otp-input {
+  min-height: 52px;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: 5px;
+}
+
+.acadence-auth-otp-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 15px;
+  margin-top: 4px;
+}
+
+.acadence-auth-otp-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   ARQLIQUE GOOGLE MFA PAGE
+========================================================= */
+
+.acadence-mfa-card {
+  width: min(100%, 470px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 48px;
+  background: #fff;
+  border: 1px solid #e1e8f2;
+  border-radius: 24px;
+  box-shadow: 0 24px 80px #101a3514;
+  text-align: center;
+}
+
+.acadence-mfa-card h1 {
+  margin: 0;
+  color: #17233f;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+
+.acadence-mfa-card > p {
+  margin: 0;
+  color: #71809a;
+  font-size: 13px;
+  line-height: 1.9;
+}
+
+.acadence-mfa-icon {
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  color: #3478f6;
+  background: #edf3ff;
+}
+
+.acadence-mfa-card > .acadence-auth-otp-description {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-wrap: anywhere;
+}
+
+.acadence-mfa-card form {
+  width: 100%;
+}
+
+.acadence-mfa-card .acadence-auth-security {
+  margin-top: 10px;
+}
+
+@media (max-width: 520px) {
+  .acadence-mfa-card {
+    padding: 32px 22px;
+  }
+}
+
+/* =========================================================
+   ARQLIQUE GOOGLE AUTHENTICATOR
+========================================================= */
+
+.acadence-mfa-card {
+  width: min(100%, 480px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 19px;
+  padding: 45px;
+  border: 1px solid #e1e8f2;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 24px 80px #101a3514;
+  text-align: center;
+}
+
+.acadence-mfa-card h1 {
+  margin: 0;
+  color: #17233f;
+  font-size: 29px;
+  font-weight: 800;
+}
+
+.acadence-mfa-card > p {
+  margin: 0;
+  color: #71809a;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.acadence-mfa-icon {
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  background: #edf3ff;
+  color: #3478f6;
+}
+
+.acadence-mfa-enrollment {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 15px;
+}
+
+.acadence-mfa-enrollment > img {
+  width: 190px;
+  height: 190px;
+  padding: 12px;
+  border: 1px solid #e1e8f2;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.acadence-mfa-enrollment > p {
+  color: #71809a;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.acadence-mfa-secret {
+  width: 100%;
+  display: grid;
+  gap: 9px;
+  padding: 14px;
+  background: #f3f7ff;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.acadence-mfa-secret span {
+  color: #71809a;
+  font-size: 11px;
+}
+
+.acadence-mfa-secret strong {
+  color: #17233f;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
+.acadence-mfa-warning {
+  color: #a72f3b !important;
+}
+
+.acadence-mfa-card form {
+  width: 100%;
+}
+
+@media (max-width: 520px) {
+  .acadence-mfa-card {
+    padding: 30px 20px;
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "imports": {
+    "@langchain/core": "npm:@langchain/core@^1.2.17",
+    "@langchain/google": "npm:@langchain/google@^0.2.10",
+    "@langchain/google-genai": "npm:@langchain/google-genai@^2.3.2",
+    "@langchain/langgraph": "npm:@langchain/langgraph@^1.4.21",
+    "@langchain/openai": "npm:@langchain/openai@^1.6.2",
+    "@supabase/functions-js": "jsr:@supabase/functions-js@^2",
+    "@supabase/server": "npm:@supabase/server@^1",
+    "langchain": "npm:langchain@^1.5.16",
+    "zod": "npm:zod@^4.6.5"
+  }
+}

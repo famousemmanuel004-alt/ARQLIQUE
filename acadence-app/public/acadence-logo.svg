@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 1024">
+  <defs>
+    <linearGradient id="mainGrad" x1="406" y1="723" x2="818" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#001EFF"/>
+      <stop offset="35%" stop-color="#0048FF"/>
+      <stop offset="70%" stop-color="#0084FF"/>
+      <stop offset="100%" stop-color="#00C0FF"/>
+    </linearGradient>
+
+```
+<linearGradient id="shadowGrad" x1="700" y1="400" x2="1050" y2="700" gradientUnits="userSpaceOnUse">
+  <stop offset="0%" stop-color="#0011A8"/>
+  <stop offset="100%" stop-color="#0A5AE6"/>
+</linearGradient>
+```
+
+  </defs>
+
+  <!-- ACADENCE logo artwork will be added here. -->
+
+</svg>

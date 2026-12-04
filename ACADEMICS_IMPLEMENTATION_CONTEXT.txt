@@ -1,0 +1,5773 @@
+ARQLIQUE ACADEMICS IMPLEMENTATION CONTEXT
+========== acadence-app\src\pages\AcademicsPage.tsx ==========
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "../lib/supabase";
+import { apiRequest } from "../lib/api/client";
+import "./academics.css";
+
+type SessionStatus = "upcoming" | "active" | "completed";
+
+interface AcademicSession {
+  id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  status: SessionStatus;
+  is_current?: boolean;
+  is_active?: boolean;
+  created_at?: string;
+}
+
+interface AcademicTerm {
+  id: string;
+  academic_session_id: string;
+  name: string;
+  term_number: number;
+  term_type: string;
+  start_date: string;
+  end_date: string;
+  is_current?: boolean;
+  is_active?: boolean;
+}
+
+interface ApiListResponse<T> {
+  success: boolean;
+  data: T[];
+  count?: number;
+}
+
+type TabName = "sessions" | "terms";
+
+const formatDate = (value: string) => {
+  if (!value) return "—";
+
+  const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+};
+
+const getErrorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : "Something went wrong.";
+
+export default function AcademicsPage() {
+  const [institutionId, setInstitutionId] = useState("");
+
+  const [sessions, setSessions] = useState<AcademicSession[]>([]);
+  const [terms, setTerms] = useState<AcademicTerm[]>([]);
+
+  const [activeTab, setActiveTab] = useState<TabName>("sessions");
+  const [search, setSearch] = useState("");
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const [showSessionForm, setShowSessionForm] = useState(false);
+  const [showTermForm, setShowTermForm] = useState(false);
+
+  const [sessionForm, setSessionForm] = useState({
+    name: "",
+    start_date: "",
+    end_date: "",
+    status: "upcoming" as SessionStatus,
+    is_current: false,
+  });
+
+  const [termForm, setTermForm] = useState({
+    academic_session_id: "",
+    name: "",
+    term_number: "1",
+    term_type: "term",
+    start_date: "",
+    end_date: "",
+    is_current: false,
+  });
+
+  // Resolve the institution from the authenticated Supabase user.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function resolveInstitution() {
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        const id =
+          user?.app_metadata?.institution_id ??
+          user?.user_metadata?.institution_id ??
+          "";
+
+        if (!cancelled) {
+          setInstitutionId(typeof id === "string" ? id : "");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(getErrorMessage(err));
+          setLoading(false);
+        }
+      }
+    }
+
+    void resolveInstitution();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const loadAcademics = useCallback(async () => {
+    if (!institutionId) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+
+    try {
+      const query = `?institution_id=${encodeURIComponent(institutionId)}`;
+
+      const [sessionResult, termResult] = await Promise.all([
+        apiRequest<ApiListResponse<AcademicSession>>(
+          `/api/v1/academics/sessions${query}`,
+        ),
+        apiRequest<ApiListResponse<AcademicTerm>>(
+          `/api/v1/academics/terms${query}`,
+        ),
+      ]);
+
+      setSessions(Array.isArray(sessionResult.data) ? sessionResult.data : []);
+      setTerms(Array.isArray(termResult.data) ? termResult.data : []);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [institutionId]);
+
+  useEffect(() => {
+    if (institutionId) {
+      void loadAcademics();
+    }
+  }, [institutionId, loadAcademics]);
+
+  const currentSession =
+    sessions.find((session) => session.is_current) ??
+    sessions.find((session) => session.status === "active");
+
+  const filteredSessions = sessions.filter((session) =>
+    session.name.toLowerCase().includes(search.toLowerCase()),
+  );
+
+  const filteredTerms = terms.filter((term) =>
+    term.name.toLowerCase().includes(search.toLowerCase()),
+  );
+
+  async function createSession(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!institutionId) {
+      setError("Your account is not linked to an institution.");
+      return;
+    }
+
+    if (sessionForm.start_date >= sessionForm.end_date) {
+      setError("The end date must be later than the start date.");
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+
+    try {
+      await apiRequest("/api/v1/academics/sessions", {
+        method: "POST",
+        body: JSON.stringify({
+          institution_id: institutionId,
+          name: sessionForm.name.trim(),
+          start_date: sessionForm.start_date,
+          end_date: sessionForm.end_date,
+          status: sessionForm.status,
+          is_current: sessionForm.is_current,
+          is_active: sessionForm.status === "active",
+        }),
+      });
+
+      setShowSessionForm(false);
+      setSessionForm({
+        name: "",
+        start_date: "",
+        end_date: "",
+        status: "upcoming",
+        is_current: false,
+      });
+
+      setNotice("Academic session created successfully.");
+      await loadAcademics();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createTerm(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!institutionId) {
+      setError("Your account is not linked to an institution.");
+      return;
+    }
+
+    if (!termForm.academic_session_id) {
+      setError("Select an academic session first.");
+      return;
+    }
+
+    if (termForm.start_date >= termForm.end_date) {
+      setError("The end date must be later than the start date.");
+      return;
+    }
+
+    const termNumber = Number(termForm.term_number);
+
+    if (!Number.isInteger(termNumber) || termNumber < 1) {
+      setError("The term number must be a positive whole number.");
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+
+    try {
+      await apiRequest("/api/v1/academics/terms", {
+        method: "POST",
+        body: JSON.stringify({
+          institution_id: institutionId,
+          academic_session_id: termForm.academic_session_id,
+          name: termForm.name.trim(),
+          term_number: termNumber,
+          term_type: termForm.term_type,
+          start_date: termForm.start_date,
+          end_date: termForm.end_date,
+          is_current: termForm.is_current,
+          is_active: true,
+        }),
+      });
+
+      setShowTermForm(false);
+      setTermForm({
+        academic_session_id: "",
+        name: "",
+        term_number: "1",
+        term_type: "term",
+        start_date: "",
+        end_date: "",
+        is_current: false,
+      });
+
+      setNotice("Academic term created successfully.");
+      await loadAcademics();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <main className="academics-page">
+      <header className="academics-header">
+        
+  <button
+    type="button"
+    className="academics-button academics-button-primary"
+    onClick={() => {
+      setError("");
+      setNotice("");
+      window.location.hash = "create-institution";
+    }}
+  >
+    + Create Institution
+  </button>
+
+
+        <div>
+          <span className="academics-eyebrow">ARQLIQUE / ACADEMICS</span>
+          <h1>Academic Management</h1>
+          <p>
+            Manage academic sessions, organize terms, and keep your
+            institution's academic calendar connected.
+          </p>
+        </div>
+
+        <div className="academics-header-actions">
+          <button
+            type="button"
+            className="academics-button academics-button-secondary"
+            onClick={() => void loadAcademics()}
+            disabled={loading || !institutionId}
+          >
+            ↻ Refresh
+          </button>
+
+          <button
+            type="button"
+            className="academics-button academics-button-primary"
+            onClick={() => {
+              setError("");
+              setShowSessionForm(true);
+            }}
+          >
+            + New session
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="academics-alert academics-alert-error" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")} aria-label="Dismiss">
+            ×
+          </button>
+        </div>
+      )}
+
+      {notice && (
+        <div className="academics-alert academics-alert-success" role="status">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice("")}
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {!loading && !institutionId && !error && (
+        <div className="academics-alert academics-alert-error" role="alert">
+          Your account does not currently contain an institution ID. Sign in
+          with an institution-linked account or check your account's institution
+          membership configuration.
+        </div>
+      )}
+
+      <section className="academics-stats">
+        <article className="academics-stat-card">
+          <span className="academics-stat-label">Academic sessions</span>
+          <strong>{loading ? "…" : sessions.length}</strong>
+          <span className="academics-stat-caption">
+            Sessions retrieved from your institution
+          </span>
+        </article>
+
+        <article className="academics-stat-card">
+          <span className="academics-stat-label">Academic terms</span>
+          <strong>{loading ? "…" : terms.length}</strong>
+          <span className="academics-stat-caption">
+            Terms across academic sessions
+          </span>
+        </article>
+
+        <article className="academics-stat-card">
+          <span className="academics-stat-label">Current session</span>
+          <strong className="academics-stat-status">
+            {loading ? "Loading…" : currentSession?.name ?? "Not set"}
+          </strong>
+          <span className="academics-stat-caption">
+            {currentSession
+              ? `${formatDate(currentSession.start_date)} – ${formatDate(
+                  currentSession.end_date,
+                )}`
+              : "No current session identified"}
+          </span>
+        </article>
+      </section>
+
+      <section className="academics-panel">
+        <div className="academics-panel-heading">
+          <div>
+            <h2>Academic calendar</h2>
+            <p>View and manage the academic periods configured for your institution.</p>
+          </div>
+
+          <label className="academics-search">
+            <span aria-hidden="true">⌕</span>
+            <input
+              type="search"
+              placeholder={`Search ${activeTab}…`}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="academics-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "sessions"}
+            className={activeTab === "sessions" ? "active" : ""}
+            onClick={() => {
+              setActiveTab("sessions");
+              setSearch("");
+            }}
+          >
+            Sessions <span>{sessions.length}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "terms"}
+            className={activeTab === "terms" ? "active" : ""}
+            onClick={() => {
+              setActiveTab("terms");
+              setSearch("");
+            }}
+          >
+            Terms <span>{terms.length}</span>
+          </button>
+
+          {activeTab === "terms" && (
+            <button
+              type="button"
+              className="academics-button academics-button-primary academics-add-term"
+              onClick={() => {
+                setError("");
+                setShowTermForm(true);
+              }}
+              disabled={sessions.length === 0}
+            >
+              + New term
+            </button>
+          )}
+        </div>
+
+        {loading ? (
+          <div className="academics-state">
+            <div className="academics-spinner" />
+            <p>Loading your academic data…</p>
+          </div>
+        ) : activeTab === "sessions" ? (
+          filteredSessions.length === 0 ? (
+            <div className="academics-empty-state">
+              <div className="academics-empty-icon">A</div>
+              <h3>{search ? "No matching sessions" : "No academic sessions yet"}</h3>
+              <p>
+                {search
+                  ? "Try another search term."
+                  : "Create your first academic session to start organizing your institution's academic calendar."}
+              </p>
+              {!search && (
+                <button
+                  type="button"
+                  className="academics-button academics-button-primary"
+                  onClick={() => setShowSessionForm(true)}
+                >
+                  + Create academic session
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="academics-table-wrap">
+              <table className="academics-table">
+                <thead>
+                  <tr>
+                    <th>Session</th>
+                    <th>Start date</th>
+                    <th>End date</th>
+                    <th>Status</th>
+                    <th>Current</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredSessions.map((session) => (
+                    <tr key={session.id}>
+                      <td>
+                        <strong>{session.name}</strong>
+                      </td>
+                      <td>{formatDate(session.start_date)}</td>
+                      <td>{formatDate(session.end_date)}</td>
+                      <td>
+                        <span
+                          className={`academics-status academics-status-${session.status}`}
+                        >
+                          {session.status}
+                        </span>
+                      </td>
+                      <td>
+                        {session.is_current ? (
+                          <span className="academics-current-badge">Current</span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : filteredTerms.length === 0 ? (
+          <div className="academics-empty-state">
+            <div className="academics-empty-icon">T</div>
+            <h3>{search ? "No matching terms" : "No academic terms yet"}</h3>
+            <p>
+              {search
+                ? "Try another search term."
+                : "Create a term and associate it with an existing academic session."}
+            </p>
+            {!search && sessions.length > 0 && (
+              <button
+                type="button"
+                className="academics-button academics-button-primary"
+                onClick={() => setShowTermForm(true)}
+              >
+                + Create academic term
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="academics-table-wrap">
+            <table className="academics-table">
+              <thead>
+                <tr>
+                  <th>Term</th>
+                  <th>Session</th>
+                  <th>Term number</th>
+                  <th>Start date</th>
+                  <th>End date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredTerms.map((term) => {
+                  const session = sessions.find(
+                    (item) => item.id === term.academic_session_id,
+                  );
+
+                  return (
+                    <tr key={term.id}>
+                      <td>
+                        <strong>{term.name}</strong>
+                      </td>
+                      <td>{session?.name ?? "Session unavailable"}</td>
+                      <td>{term.term_number}</td>
+                      <td>{formatDate(term.start_date)}</td>
+                      <td>{formatDate(term.end_date)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {showSessionForm && (
+        <div
+          className="academics-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowSessionForm(false);
+            }
+          }}
+        >
+          <section
+            className="academics-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="academics-session-title"
+          >
+            <div className="academics-modal-heading">
+              <div>
+                <span className="academics-eyebrow">ACADEMIC CALENDAR</span>
+                <h2 id="academics-session-title">Create academic session</h2>
+                <p>Enter the dates and status for this session.</p>
+              </div>
+              <button
+                type="button"
+                className="academics-modal-close"
+                onClick={() => setShowSessionForm(false)}
+                aria-label="Close form"
+              >
+                ×
+              </button>
+            </div>
+
+            <form className="academics-form" onSubmit={createSession}>
+              <label>
+                Session name
+                <input
+                  required
+                  maxLength={120}
+                  placeholder="e.g. 2026/2027 Academic Session"
+                  value={sessionForm.name}
+                  onChange={(event) =>
+                    setSessionForm({ ...sessionForm, name: event.target.value })
+                  }
+                />
+              </label>
+
+              <div className="academics-form-grid">
+                <label>
+                  Start date
+                  <input
+                    required
+                    type="date"
+                    value={sessionForm.start_date}
+                    onChange={(event) =>
+                      setSessionForm({
+                        ...sessionForm,
+                        start_date: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+
+                <label>
+                  End date
+                  <input
+                    required
+                    type="date"
+                    min={sessionForm.start_date || undefined}
+                    value={sessionForm.end_date}
+                    onChange={(event) =>
+                      setSessionForm({
+                        ...sessionForm,
+                        end_date: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+
+              <label>
+                Status
+                <select
+                  value={sessionForm.status}
+                  onChange={(event) =>
+                    setSessionForm({
+                      ...sessionForm,
+                      status: event.target.value as SessionStatus,
+                      is_current: event.target.value === "active"
+                        ? sessionForm.is_current
+                        : false,
+                    })
+                  }
+                >
+                  <option value="upcoming">Upcoming</option>
+                  <option value="active">Active</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </label>
+
+              <label className="academics-checkbox">
+                <input
+                  type="checkbox"
+                  checked={sessionForm.is_current}
+                  onChange={(event) =>
+                    setSessionForm({
+                      ...sessionForm,
+                      is_current: event.target.checked,
+                      status: event.target.checked ? "active" : sessionForm.status,
+                    })
+                  }
+                />
+                Mark as the current academic session
+              </label>
+
+              <div className="academics-form-actions">
+                <button
+                  type="button"
+                  className="academics-button academics-button-secondary"
+                  onClick={() => setShowSessionForm(false)}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="academics-button academics-button-primary"
+                  disabled={saving}
+                >
+                  {saving ? "Creating…" : "Create session"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {showTermForm && (
+        <div
+          className="academics-modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowTermForm(false);
+            }
+          }}
+        >
+          <section
+            className="academics-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="academics-term-title"
+          >
+            <div className="academics-modal-heading">
+              <div>
+                <span className="academics-eyebrow">ACADEMIC CALENDAR</span>
+                <h2 id="academics-term-title">Create academic term</h2>
+                <p>Link this term to an existing academic session.</p>
+              </div>
+              <button
+                type="button"
+                className="academics-modal-close"
+                onClick={() => setShowTermForm(false)}
+                aria-label="Close form"
+              >
+                ×
+              </button>
+            </div>
+
+            <form className="academics-form" onSubmit={createTerm}>
+              <label>
+                Academic session
+                <select
+                  required
+                  value={termForm.academic_session_id}
+                  onChange={(event) =>
+                    setTermForm({
+                      ...termForm,
+                      academic_session_id: event.target.value,
+                    })
+                  }
+                >
+                  <option value="">Select a session</option>
+                  {sessions.map((session) => (
+                    <option key={session.id} value={session.id}>
+                      {session.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                Term name
+                <input
+                  required
+                  maxLength={120}
+                  placeholder="e.g. First Term"
+                  value={termForm.name}
+                  onChange={(event) =>
+                    setTermForm({ ...termForm, name: event.target.value })
+                  }
+                />
+              </label>
+
+              <div className="academics-form-grid">
+                <label>
+                  Term number
+                  <input
+                    required
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={termForm.term_number}
+                    onChange={(event) =>
+                      setTermForm({
+                        ...termForm,
+                        term_number: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+
+                <label>
+                  Term type
+                  <select
+                    value={termForm.term_type}
+                    onChange={(event) =>
+                      setTermForm({
+                        ...termForm,
+                        term_type: event.target.value,
+                      })
+                    }
+                  >
+                    <option value="term">Term</option>
+                    <option value="semester">Semester</option>
+                    <option value="quarter">Quarter</option>
+                    <option value="trimester">Trimester</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="academics-form-grid">
+                <label>
+                  Start date
+                  <input
+                    required
+                    type="date"
+                    value={termForm.start_date}
+                    onChange={(event) =>
+                      setTermForm({
+                        ...termForm,
+                        start_date: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+
+                <label>
+                  End date
+                  <input
+                    required
+                    type="date"
+                    min={termForm.start_date || undefined}
+                    value={termForm.end_date}
+                    onChange={(event) =>
+                      setTermForm({
+                        ...termForm,
+                        end_date: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+
+              <label className="academics-checkbox">
+                <input
+                  type="checkbox"
+                  checked={termForm.is_current}
+                  onChange={(event) =>
+                    setTermForm({
+                      ...termForm,
+                      is_current: event.target.checked,
+                    })
+                  }
+                />
+                Mark as the current term
+              </label>
+
+              <div className="academics-form-actions">
+                <button
+                  type="button"
+                  className="academics-button academics-button-secondary"
+                  onClick={() => setShowTermForm(false)}
+                  disabled={saving}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="academics-button academics-button-primary"
+                  disabled={saving}
+                >
+                  {saving ? "Creating…" : "Create term"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+    </main>
+  );
+}
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+import {
+  requireInstitutionAccess,
+  requirePermission,
+} from "../_shared/authorization.ts";
+
+import type { ApiContext } from "./router.ts";
+
+type JsonObject = Record<string, unknown>;
+
+type AcademicSession = {
+  id: string;
+  institution_id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  status: string;
+  is_current: boolean;
+  is_active: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type AcademicTerm = {
+  id: string;
+  institution_id: string;
+  academic_session_id: string;
+  name: string;
+  term_number: number;
+  term_type: string;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+  is_active: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const SESSION_STATUSES = [
+  "upcoming",
+  "active",
+  "completed",
+] as const;
+
+const SESSION_FIELDS = new Set([
+  "name",
+  "start_date",
+  "end_date",
+  "status",
+  "is_current",
+  "is_active",
+]);
+
+const TERM_FIELDS = new Set([
+  "academic_session_id",
+  "name",
+  "term_number",
+  "term_type",
+  "start_date",
+  "end_date",
+  "is_current",
+  "is_active",
+]);
+
+function json(
+  data: unknown,
+  status = 200,
+): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function success(
+  data: unknown,
+  status = 200,
+): Response {
+  return json(
+    {
+      success: true,
+      data,
+    },
+    status,
+  );
+}
+
+function failure(
+  message: string,
+  status: number,
+  code: string,
+): Response {
+  return json(
+    {
+      success: false,
+      error: {
+        code,
+        message,
+      },
+    },
+    status,
+  );
+}
+
+function normalizePath(pathname: string): string {
+  let path = pathname.replace(/\/+$/, "");
+
+  if (path.startsWith("/functions/v1/api/")) {
+    path = path.slice("/functions/v1/api".length);
+  } else if (path === "/functions/v1/api") {
+    path = "/";
+  }
+
+  return path || "/";
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_PATTERN.test(value);
+}
+
+function isValidDate(value: unknown): value is string {
+  if (typeof value !== "string") {
+    return false;
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value;
+}
+
+function validDateRange(
+  startDate: unknown,
+  endDate: unknown,
+): boolean {
+  return isValidDate(startDate) &&
+    isValidDate(endDate) &&
+    startDate < endDate;
+}
+
+function isRecord(value: unknown): value is JsonObject {
+  return typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value);
+}
+
+function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" &&
+    value.trim().length > 0;
+}
+
+function getAuthenticatedClient(req: Request) {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const authorization = req.headers.get("Authorization");
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error("Supabase configuration is missing.");
+  }
+
+  if (!authorization?.startsWith("Bearer ")) {
+    throw new Error("Authentication is required.");
+  }
+
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    global: {
+      headers: {
+        Authorization: authorization,
+      },
+    },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
+function databaseError(
+  error: { code?: string; message?: string },
+): Response {
+  // Do not expose internal database details to API consumers.
+  console.error("[Academics API] Database operation failed:", {
+    code: error.code,
+    message: error.message,
+  });
+
+  if (error.code === "23505") {
+    return failure(
+      "A record with these unique values already exists.",
+      409,
+      "DUPLICATE_RECORD",
+    );
+  }
+
+  if (error.code === "23503") {
+    return failure(
+      "The requested relationship does not exist or is invalid.",
+      400,
+      "INVALID_RELATIONSHIP",
+    );
+  }
+
+  if (error.code === "23514" || error.code === "22P02") {
+    return failure(
+      "The supplied data violates a database constraint.",
+      400,
+      "INVALID_DATA",
+    );
+  }
+
+  if (error.code === "42501") {
+    return failure(
+      "You do not have permission to perform this operation.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+
+  return failure(
+    "The database operation could not be completed.",
+    500,
+    "DATABASE_ERROR",
+  );
+}
+
+async function parseBody(
+  req: Request,
+): Promise<JsonObject | Response> {
+  let body: unknown;
+
+  try {
+    body = await req.json();
+  } catch {
+    return failure(
+      "A valid JSON request body is required.",
+      400,
+      "INVALID_JSON",
+    );
+  }
+
+  if (!isRecord(body)) {
+    return failure(
+      "The request body must be a JSON object.",
+      400,
+      "INVALID_BODY",
+    );
+  }
+
+  return body;
+}
+
+function validateFields(
+  body: JsonObject,
+  allowedFields: Set<string>,
+): string | null {
+  const unknownFields = Object.keys(body).filter(
+    (key) => !allowedFields.has(key),
+  );
+
+  if (unknownFields.length > 0) {
+    return `Unsupported field(s): ${unknownFields.join(", ")}.`;
+  }
+
+  return null;
+}
+
+async function authorizeInstitution(
+  userId: string,
+  institutionId: string,
+  permission: string,
+): Promise<Response | null> {
+  try {
+    await requireInstitutionAccess(userId, institutionId);
+    await requirePermission(userId, institutionId, permission);
+
+    return null;
+  } catch {
+    return failure(
+      "You are not authorized to perform this operation for this institution.",
+      403,
+      "FORBIDDEN",
+    );
+  }
+}
+
+function getInstitutionId(url: URL): string | null {
+  const institutionId = url.searchParams.get("institution_id");
+
+  return isUuid(institutionId) ? institutionId : null;
+}
+
+function validateSession(
+  body: JsonObject,
+  partial = false,
+): string | null {
+  if (!partial || "name" in body) {
+    if (!isNonEmptyString(body.name)) {
+      return "name must be a non-empty string.";
+    }
+
+    if (body.name.trim().length > 150) {
+      return "name must not exceed 150 characters.";
+    }
+  }
+
+  if (!partial || "start_date" in body) {
+    if (!isValidDate(body.start_date)) {
+      return "start_date must be a valid YYYY-MM-DD date.";
+    }
+  }
+
+  if (!partial || "end_date" in body) {
+    if (!isValidDate(body.end_date)) {
+      return "end_date must be a valid YYYY-MM-DD date.";
+    }
+  }
+
+  if (
+    "start_date" in body &&
+    "end_date" in body &&
+    !validDateRange(body.start_date, body.end_date)
+  ) {
+    return "start_date must be earlier than end_date.";
+  }
+
+  if ("status" in body) {
+    if (
+      typeof body.status !== "string" ||
+      !SESSION_STATUSES.includes(
+        body.status as typeof SESSION_STATUSES[number],
+      )
+    ) {
+      return "status must be upcoming, active, or completed.";
+    }
+  }
+
+  if ("is_current" in body && !isBoolean(body.is_current)) {
+    return "is_current must be a boolean.";
+  }
+
+  if ("is_active" in body && !isBoolean(body.is_active)) {
+    return "is_active must be a boolean.";
+  }
+
+  return null;
+}
+
+function validateTerm(
+  body: JsonObject,
+  partial = false,
+): string | null {
+  if ("academic_session_id" in body || !partial) {
+    if (!isUuid(body.academic_session_id)) {
+      return "academic_session_id must be a valid UUID.";
+    }
+  }
+
+  if (!partial || "name" in body) {
+    if (!isNonEmptyString(body.name)) {
+      return "name must be a non-empty string.";
+    }
+
+    if (body.name.trim().length > 150) {
+      return "name must not exceed 150 characters.";
+    }
+  }
+
+  if (!partial || "term_number" in body) {
+    if (
+      typeof body.term_number !== "number" ||
+      !Number.isSafeInteger(body.term_number) ||
+      body.term_number <= 0 ||
+      body.term_number > 32767
+    ) {
+      return "term_number must be a positive integer no greater than 32767.";
+    }
+  }
+
+  if (!partial || "term_type" in body) {
+    if (!isNonEmptyString(body.term_type)) {
+      return "term_type must be a non-empty string.";
+    }
+  }
+
+  if (!partial || "start_date" in body) {
+    if (!isValidDate(body.start_date)) {
+      return "start_date must be a valid YYYY-MM-DD date.";
+    }
+  }
+
+  if (!partial || "end_date" in body) {
+    if (!isValidDate(body.end_date)) {
+      return "end_date must be a valid YYYY-MM-DD date.";
+    }
+  }
+
+  if (
+    "start_date" in body &&
+    "end_date" in body &&
+    !validDateRange(body.start_date, body.end_date)
+  ) {
+    return "start_date must be earlier than end_date.";
+  }
+
+  if ("is_current" in body && !isBoolean(body.is_current)) {
+    return "is_current must be a boolean.";
+  }
+
+  if ("is_active" in body && !isBoolean(body.is_active)) {
+    return "is_active must be a boolean.";
+  }
+
+  return null;
+}
+
+async function sessionBelongsToInstitution(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  sessionId: string,
+  institutionId: string,
+): Promise<boolean | Response> {
+  const { data, error } = await client
+    .from("academic_sessions")
+    .select("id")
+    .eq("id", sessionId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  return data !== null;
+}
+
+async function listSessions(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  institutionId: string,
+  url: URL,
+): Promise<Response> {
+  let query = client
+    .from("academic_sessions")
+    .select("*")
+    .eq("institution_id", institutionId);
+
+  const active = url.searchParams.get("is_active");
+  const status = url.searchParams.get("status");
+
+  if (active !== null) {
+    if (active !== "true" && active !== "false") {
+      return failure(
+        "is_active must be true or false.",
+        400,
+        "INVALID_QUERY",
+      );
+    }
+
+    query = query.eq("is_active", active === "true");
+  }
+
+  if (status !== null) {
+    if (
+      !SESSION_STATUSES.includes(
+        status as typeof SESSION_STATUSES[number],
+      )
+    ) {
+      return failure(
+        "Invalid academic session status.",
+        400,
+        "INVALID_QUERY",
+      );
+    }
+
+    query = query.eq("status", status);
+  }
+
+  const { data, error } = await query
+    .order("start_date", { ascending: false });
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  return json({
+    success: true,
+    data: data as AcademicSession[],
+    count: data.length,
+  });
+}
+
+async function createSession(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  userId: string,
+  institutionId: string,
+  req: Request,
+): Promise<Response> {
+  const parsed = await parseBody(req);
+
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+
+  const fieldError = validateFields(parsed, SESSION_FIELDS);
+
+  if (fieldError) {
+    return failure(fieldError, 400, "INVALID_FIELDS");
+  }
+
+  const validationError = validateSession(parsed);
+
+  if (validationError) {
+    return failure(validationError, 400, "VALIDATION_ERROR");
+  }
+
+  const now = new Date().toISOString();
+
+  const payload = {
+    name: (parsed.name as string).trim(),
+    start_date: parsed.start_date,
+    end_date: parsed.end_date,
+    status: parsed.status ?? "upcoming",
+    is_current: parsed.is_current ?? false,
+    is_active: parsed.is_active ?? true,
+    institution_id: institutionId,
+    created_by: userId,
+    updated_by: userId,
+    created_at: now,
+    updated_at: now,
+  };
+
+  const { data, error } = await client
+    .from("academic_sessions")
+    .insert(payload)
+    .select("*")
+    .single();
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  return success(data as AcademicSession, 201);
+}
+
+async function getSession(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  institutionId: string,
+  sessionId: string,
+): Promise<Response> {
+  const { data, error } = await client
+    .from("academic_sessions")
+    .select("*")
+    .eq("id", sessionId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  if (!data) {
+    return failure(
+      "Academic session not found.",
+      404,
+      "SESSION_NOT_FOUND",
+    );
+  }
+
+  return success(data as AcademicSession);
+}
+
+async function updateSession(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  userId: string,
+  institutionId: string,
+  sessionId: string,
+  req: Request,
+): Promise<Response> {
+  const parsed = await parseBody(req);
+
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+
+  if (Object.keys(parsed).length === 0) {
+    return failure(
+      "Provide at least one field to update.",
+      400,
+      "EMPTY_UPDATE",
+    );
+  }
+
+  const fieldError = validateFields(parsed, SESSION_FIELDS);
+
+  if (fieldError) {
+    return failure(fieldError, 400, "INVALID_FIELDS");
+  }
+
+  const validationError = validateSession(parsed, true);
+
+  if (validationError) {
+    return failure(validationError, 400, "VALIDATION_ERROR");
+  }
+
+  // Validate the complete date range, including unchanged values.
+  if ("start_date" in parsed || "end_date" in parsed) {
+    const { data: existing, error: readError } = await client
+      .from("academic_sessions")
+      .select("start_date, end_date")
+      .eq("id", sessionId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+
+    if (readError) {
+      return databaseError(readError);
+    }
+
+    if (!existing) {
+      return failure(
+        "Academic session not found.",
+        404,
+        "SESSION_NOT_FOUND",
+      );
+    }
+
+    const startDate = parsed.start_date ?? existing.start_date;
+    const endDate = parsed.end_date ?? existing.end_date;
+
+    if (!validDateRange(startDate, endDate)) {
+      return failure(
+        "start_date must be earlier than end_date.",
+        400,
+        "VALIDATION_ERROR",
+      );
+    }
+  }
+
+  const payload: JsonObject = {
+    ...parsed,
+    updated_by: userId,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (typeof payload.name === "string") {
+    payload.name = payload.name.trim();
+  }
+
+  const { data, error } = await client
+    .from("academic_sessions")
+    .update(payload)
+    .eq("id", sessionId)
+    .eq("institution_id", institutionId)
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  if (!data) {
+    return failure(
+      "Academic session not found or update not permitted.",
+      404,
+      "SESSION_NOT_FOUND",
+    );
+  }
+
+  return success(data as AcademicSession);
+}
+
+async function listTerms(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  institutionId: string,
+  url: URL,
+): Promise<Response> {
+  let query = client
+    .from("academic_terms")
+    .select("*")
+    .eq("institution_id", institutionId);
+
+  const sessionId = url.searchParams.get("academic_session_id");
+  const active = url.searchParams.get("is_active");
+
+  if (sessionId !== null) {
+    if (!isUuid(sessionId)) {
+      return failure(
+        "academic_session_id must be a valid UUID.",
+        400,
+        "INVALID_QUERY",
+      );
+    }
+
+    query = query.eq("academic_session_id", sessionId);
+  }
+
+  if (active !== null) {
+    if (active !== "true" && active !== "false") {
+      return failure(
+        "is_active must be true or false.",
+        400,
+        "INVALID_QUERY",
+      );
+    }
+
+    query = query.eq("is_active", active === "true");
+  }
+
+  const { data, error } = await query
+    .order("term_number", { ascending: true });
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  return json({
+    success: true,
+    data: data as AcademicTerm[],
+    count: data.length,
+  });
+}
+
+async function createTerm(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  userId: string,
+  institutionId: string,
+  req: Request,
+): Promise<Response> {
+  const parsed = await parseBody(req);
+
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+
+  const fieldError = validateFields(parsed, TERM_FIELDS);
+
+  if (fieldError) {
+    return failure(fieldError, 400, "INVALID_FIELDS");
+  }
+
+  const validationError = validateTerm(parsed);
+
+  if (validationError) {
+    return failure(validationError, 400, "VALIDATION_ERROR");
+  }
+
+  const sessionCheck = await sessionBelongsToInstitution(
+    client,
+    parsed.academic_session_id as string,
+    institutionId,
+  );
+
+  if (sessionCheck instanceof Response) {
+    return sessionCheck;
+  }
+
+  if (!sessionCheck) {
+    return failure(
+      "The academic session does not belong to this institution or does not exist.",
+      400,
+      "INVALID_SESSION",
+    );
+  }
+
+  const payload = {
+    institution_id: institutionId,
+    academic_session_id: parsed.academic_session_id,
+    name: (parsed.name as string).trim(),
+    term_number: parsed.term_number,
+    term_type: parsed.term_type,
+    start_date: parsed.start_date,
+    end_date: parsed.end_date,
+    is_current: parsed.is_current ?? false,
+    is_active: parsed.is_active ?? true,
+    created_by: userId,
+    updated_by: userId,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  const { data, error } = await client
+    .from("academic_terms")
+    .insert(payload)
+    .select("*")
+    .single();
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  return success(data as AcademicTerm, 201);
+}
+
+async function getTerm(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  institutionId: string,
+  termId: string,
+): Promise<Response> {
+  const { data, error } = await client
+    .from("academic_terms")
+    .select("*")
+    .eq("id", termId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  if (!data) {
+    return failure(
+      "Academic term not found.",
+      404,
+      "TERM_NOT_FOUND",
+    );
+  }
+
+  return success(data as AcademicTerm);
+}
+
+async function updateTerm(
+  client: ReturnType<typeof getAuthenticatedClient>,
+  userId: string,
+  institutionId: string,
+  termId: string,
+  req: Request,
+): Promise<Response> {
+  const parsed = await parseBody(req);
+
+  if (parsed instanceof Response) {
+    return parsed;
+  }
+
+  if (Object.keys(parsed).length === 0) {
+    return failure(
+      "Provide at least one field to update.",
+      400,
+      "EMPTY_UPDATE",
+    );
+  }
+
+  const fieldError = validateFields(parsed, TERM_FIELDS);
+
+  if (fieldError) {
+    return failure(fieldError, 400, "INVALID_FIELDS");
+  }
+
+  const validationError = validateTerm(parsed, true);
+
+  if (validationError) {
+    return failure(validationError, 400, "VALIDATION_ERROR");
+  }
+
+  const { data: existing, error: readError } = await client
+    .from("academic_terms")
+    .select("academic_session_id, start_date, end_date")
+    .eq("id", termId)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
+
+  if (readError) {
+    return databaseError(readError);
+  }
+
+  if (!existing) {
+    return failure(
+      "Academic term not found.",
+      404,
+      "TERM_NOT_FOUND",
+    );
+  }
+
+  const sessionId = parsed.academic_session_id ??
+    existing.academic_session_id;
+
+  if (sessionId !== existing.academic_session_id) {
+    const sessionCheck = await sessionBelongsToInstitution(
+      client,
+      sessionId as string,
+      institutionId,
+    );
+
+    if (sessionCheck instanceof Response) {
+      return sessionCheck;
+    }
+
+    if (!sessionCheck) {
+      return failure(
+        "The academic session does not belong to this institution or does not exist.",
+        400,
+        "INVALID_SESSION",
+      );
+    }
+  }
+
+  const startDate = parsed.start_date ?? existing.start_date;
+  const endDate = parsed.end_date ?? existing.end_date;
+
+  if (!validDateRange(startDate, endDate)) {
+    return failure(
+      "start_date must be earlier than end_date.",
+      400,
+      "VALIDATION_ERROR",
+    );
+  }
+
+  const payload: JsonObject = {
+    ...parsed,
+    updated_by: userId,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (typeof payload.name === "string") {
+    payload.name = payload.name.trim();
+  }
+
+  const { data, error } = await client
+    .from("academic_terms")
+    .update(payload)
+    .eq("id", termId)
+    .eq("institution_id", institutionId)
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    return databaseError(error);
+  }
+
+  if (!data) {
+    return failure(
+      "Academic term not found or update not permitted.",
+      404,
+      "TERM_NOT_FOUND",
+    );
+  }
+
+  return success(data as AcademicTerm);
+}
+
+/**
+ * ACADENCE Academics API
+ *
+ * This handler uses the authenticated Supabase client so existing
+ * PostgreSQL grants and Row Level Security policies remain in force.
+ *
+ * Supported endpoints:
+ *
+ * GET    /api/v1/academics/sessions
+ * POST   /api/v1/academics/sessions
+ * GET    /api/v1/academics/sessions/:id
+ * PATCH  /api/v1/academics/sessions/:id
+ *
+ * GET    /api/v1/academics/terms
+ * POST   /api/v1/academics/terms
+ * GET    /api/v1/academics/terms/:id
+ * PATCH  /api/v1/academics/terms/:id
+ *
+ * All collection endpoints require institution_id as a query parameter.
+ */
+export async function handleAcademicsRoute(
+  context: ApiContext,
+): Promise<Response | null> {
+  const { req, user } = context;
+  const method = req.method.toUpperCase();
+  const url = new URL(req.url);
+  const path = normalizePath(url.pathname);
+
+  const sessionCollection =
+    path === "/api/v1/academics/sessions";
+
+  const termCollection =
+    path === "/api/v1/academics/terms";
+
+  const sessionMatch = path.match(
+    /^\/api\/v1\/academics\/sessions\/([^/]+)$/,
+  );
+
+  const termMatch = path.match(
+    /^\/api\/v1\/academics\/terms\/([^/]+)$/,
+  );
+
+  const recognizedPath =
+    sessionCollection ||
+    termCollection ||
+    sessionMatch !== null ||
+    termMatch !== null;
+
+  if (!recognizedPath) {
+    return null;
+  }
+
+  if (method === "OPTIONS") {
+    return new Response(null, { status: 204 });
+  }
+
+  const supportedMethod =
+    method === "GET" ||
+    method === "POST" ||
+    method === "PATCH";
+
+  if (!supportedMethod) {
+    return failure(
+      "This HTTP method is not supported for the requested Academics endpoint.",
+      405,
+      "METHOD_NOT_ALLOWED",
+    );
+  }
+
+  const institutionId = getInstitutionId(url);
+
+  if (!institutionId) {
+    return failure(
+      "A valid institution_id UUID is required.",
+      400,
+      "INVALID_INSTITUTION_ID",
+    );
+  }
+
+  let sessionId: string | null = null;
+  let termId: string | null = null;
+
+  if (sessionMatch) {
+    sessionId = decodeURIComponent(sessionMatch[1]);
+
+    if (!isUuid(sessionId)) {
+      return failure(
+        "The academic session ID must be a valid UUID.",
+        400,
+        "INVALID_SESSION_ID",
+      );
+    }
+  }
+
+  if (termMatch) {
+    termId = decodeURIComponent(termMatch[1]);
+
+    if (!isUuid(termId)) {
+      return failure(
+        "The academic term ID must be a valid UUID.",
+        400,
+        "INVALID_TERM_ID",
+      );
+    }
+  }
+
+  let permission: string;
+
+  if (method === "GET") {
+    permission = "academics.read";
+  } else if (method === "POST") {
+    permission = "academics.create";
+  } else {
+    permission = "academics.update";
+  }
+
+  const authorizationError = await authorizeInstitution(
+    user.id,
+    institutionId,
+    permission,
+  );
+
+  if (authorizationError) {
+    return authorizationError;
+  }
+
+  let client: ReturnType<typeof getAuthenticatedClient>;
+
+  try {
+    client = getAuthenticatedClient(req);
+  } catch {
+    return failure(
+      "The authenticated Supabase client could not be initialized.",
+      500,
+      "CLIENT_CONFIGURATION_ERROR",
+    );
+  }
+
+  try {
+    if (sessionCollection) {
+      if (method === "GET") {
+        return await listSessions(client, institutionId, url);
+      }
+
+      if (method === "POST") {
+        return await createSession(
+          client,
+          user.id,
+          institutionId,
+          req,
+        );
+      }
+    }
+
+    if (sessionId) {
+      if (method === "GET") {
+        return await getSession(
+          client,
+          institutionId,
+          sessionId,
+        );
+      }
+
+      if (method === "PATCH") {
+        return await updateSession(
+          client,
+          user.id,
+          institutionId,
+          sessionId,
+          req,
+        );
+      }
+    }
+
+    if (termCollection) {
+      if (method === "GET") {
+        return await listTerms(client, institutionId, url);
+      }
+
+      if (method === "POST") {
+        return await createTerm(
+          client,
+          user.id,
+          institutionId,
+          req,
+        );
+      }
+    }
+
+    if (termId) {
+      if (method === "GET") {
+        return await getTerm(
+          client,
+          institutionId,
+          termId,
+        );
+      }
+
+      if (method === "PATCH") {
+        return await updateTerm(
+          client,
+          user.id,
+          institutionId,
+          termId,
+          req,
+        );
+      }
+    }
+
+    return failure(
+      "The requested Academics operation is not available.",
+      404,
+      "ROUTE_NOT_FOUND",
+    );
+  } catch (error) {
+    console.error("[Academics API] Unexpected handler error:", error);
+
+    return failure(
+      "The Academics request could not be completed.",
+      500,
+      "INTERNAL_ERROR",
+    );
+  }
+}
+
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+import {
+  getAdminClient,
+  requireInstitutionAccess,
+  requirePermission,
+} from "../_shared/authorization.ts";
+
+import { badRequest, forbidden } from "../_shared/errors.ts";
+import { jsonResponse } from "../_shared/response.ts";
+import { handleStudioRoute } from "./studio.ts";
+import { handleAcademicsRoute } from "./academics.ts";
+interface IntegrationContext {
+  req: Request;
+  user: {
+    id: string;
+    email?: string;
+  };
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const BASE = "/api/v1/integration";
+const READ_PERMISSION = "integration_platform.read";
+const MANAGE_PERMISSION = "integration_platform.manage";
+
+function validUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_PATTERN.test(value);
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value)
+  );
+}
+
+async function readRecord(
+  req: Request,
+): Promise<Record<string, unknown> | null> {
+  const body: unknown = await req.json().catch(() => null);
+  return record(body) ? body : null;
+}
+
+function response(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+function errorResponse(message: string, status: number): Response {
+  return response(
+    {
+      success: false,
+      error: message,
+    },
+    status,
+  );
+}
+
+function connectionMatch(path: string): RegExpMatchArray | null {
+  return path.match(
+    /^\/api\/v1\/integration\/connections\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\/(disconnect|test))?$/i,
+  );
+}
+
+function endpointMatch(path: string): RegExpMatchArray | null {
+  return path.match(
+    /^\/api\/v1\/integration\/endpoints\/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i,
+  );
+}
+
+async function authorize(
+  userId: string,
+  institutionId: string,
+  permission: string,
+): Promise<void> {
+  await requireInstitutionAccess(userId, institutionId);
+  await requirePermission(userId, institutionId, permission);
+}
+
+function userClient(req: Request) {
+  const url = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_ANON_KEY");
+  const authorization = req.headers.get("Authorization");
+
+  if (!url || !key) {
+    throw new Error("Supabase environment is not configured.");
+  }
+
+  if (!authorization?.startsWith("Bearer ")) {
+    throw forbidden("Authentication is required.");
+  }
+
+  return createClient(url, key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+    global: {
+      headers: {
+        Authorization: authorization,
+      },
+    },
+  });
+}
+
+
+/**
+ * ACADENCE Integration Platform â€” Controlled Action Registry
+ *
+ * Only explicitly registered actions may be considered for execution.
+ * Unknown actions are rejected; arbitrary SQL, URLs and function names
+ * are never accepted as executable instructions.
+ */
+
+type IntegrationActionDefinition = {
+  code: string;
+  description: string;
+  permission: string;
+  requiresInstitution: boolean;
+  requiresConfirmation: boolean;
+};
+
+/**
+ * ACADENCE Integration Platform â€” Controlled Action Registry
+ *
+ * Products may interact through explicitly registered actions.
+ * The Integration Platform validates permissions and institution scope
+ * before dispatching approved actions to their destination handlers.
+ *
+ * Never accept arbitrary SQL, URLs, table names, or function names
+ * as executable instructions.
+ */
+const INTEGRATION_ACTION_REGISTRY: Record<
+  string,
+  IntegrationActionDefinition
+> = {
+  // ---------------------------------------------------------
+  // INTEGRATION PLATFORM
+  // ---------------------------------------------------------
+
+  "integration.connection.test": {
+    code: "integration.connection.test",
+    description: "Check an existing integration connection's readiness.",
+    permission: "integration_platform.read",
+    requiresInstitution: true,
+    requiresConfirmation: false,
+  },
+
+  // ---------------------------------------------------------
+  // STUDIO
+  // ---------------------------------------------------------
+
+  "studio.package.create": {
+    code: "studio.package.create",
+    description:
+      "Create a Studio offering package through the secured Studio handler.",
+    permission: "studio.manage",
+    requiresInstitution: false,
+    requiresConfirmation: true,
+  },
+
+    // ---------------------------------------------------------
+  // ACADEMICS â€” READ ACTIONS
+  // ---------------------------------------------------------
+
+  "academics.sessions.list": {
+    code: "academics.sessions.list",
+    description:
+      "List academic sessions belonging to an authorized institution.",
+    permission: "academics.read",
+    requiresInstitution: true,
+    requiresConfirmation: false,
+  },
+
+  "academics.terms.list": {
+    code: "academics.terms.list",
+    description:
+      "List academic terms belonging to an authorized institution.",
+    permission: "academics.read",
+    requiresInstitution: true,
+    requiresConfirmation: false,
+  },
+
+  // ---------------------------------------------------------
+  // ACADEMICS â€” CREATE ACTIONS
+  // ---------------------------------------------------------
+
+  "academics.sessions.create": {
+    code: "academics.sessions.create",
+    description:
+      "Create an academic session through the secured Academics handler.",
+    permission: "academics.create",
+    requiresInstitution: true,
+    requiresConfirmation: true,
+  },
+
+  "academics.terms.create": {
+    code: "academics.terms.create",
+    description:
+      "Create an academic term through the secured Academics handler.",
+    permission: "academics.create",
+    requiresInstitution: true,
+    requiresConfirmation: true,
+  },
+
+  // ---------------------------------------------------------
+  // ACADEMICS â€” UPDATE ACTIONS
+  // ---------------------------------------------------------
+
+  "academics.sessions.update": {
+    code: "academics.sessions.update",
+    description:
+      "Update an academic session through the secured Academics handler.",
+    permission: "academics.update",
+    requiresInstitution: true,
+    requiresConfirmation: true,
+  },
+
+  "academics.terms.update": {
+    code: "academics.terms.update",
+    description:
+      "Update an academic term through the secured Academics handler.",
+    permission: "academics.update",
+    requiresInstitution: true,
+    requiresConfirmation: true,
+  },
+};
+
+function resolveIntegrationAction(
+  actionCode: string,
+): IntegrationActionDefinition | null {
+  return INTEGRATION_ACTION_REGISTRY[actionCode] ?? null;
+}
+
+
+
+export async function handleIntegrationRoute(
+  context: IntegrationContext,
+): Promise<Response | null> {
+  const { req, user } = context;
+  const url = new URL(req.url);
+  const method = req.method.toUpperCase();
+
+  const path =
+    url.pathname.replace(/^\/functions\/v1\/api/, "").replace(/\/+$/, "") ||
+    "/";
+    
+  // Controlled Integration Platform action discovery.
+  // This endpoint validates registered actions but does not execute them.
+   // ---------------------------------------------------------
+  // CONTROLLED INTEGRATION ACTION EXECUTION
+  // ---------------------------------------------------------
+
+  if (
+    method === "POST" &&
+    path === `${BASE}/actions/execute`
+  ) {
+    const body = await readRecord(req);
+
+    if (!body) {
+      throw badRequest("A valid JSON request body is required.");
+    }
+
+    const actionCode =
+      typeof body.action_code === "string"
+        ? body.action_code.trim()
+        : "";
+
+    const institutionId =
+      typeof body.institution_id === "string"
+        ? body.institution_id.trim()
+        : "";
+
+    if (!actionCode) {
+      throw badRequest("action_code is required.");
+    }
+
+    const action = resolveIntegrationAction(actionCode);
+
+    if (!action) {
+      throw badRequest("This action is not registered.");
+    }
+
+    if (
+      action.requiresInstitution &&
+      !validUuid(institutionId)
+    ) {
+      throw badRequest(
+        "A valid institution_id UUID is required.",
+      );
+    }
+
+    if (
+      institutionId &&
+      !validUuid(institutionId)
+    ) {
+      throw badRequest(
+        "institution_id must be a valid UUID.",
+      );
+    }
+
+    if (action.requiresInstitution) {
+      await authorize(
+        user.id,
+        institutionId,
+        action.permission,
+      );
+    }
+
+    // Preserve the existing connection-test operation.
+    if (actionCode === "integration.connection.test") {
+      const connectionId =
+        typeof body.connection_id === "string"
+          ? body.connection_id.trim()
+          : "";
+
+      if (!validUuid(connectionId)) {
+        throw badRequest(
+          "A valid connection_id UUID is required.",
+        );
+      }
+
+      const actionUrl = new URL(req.url);
+
+      actionUrl.pathname =
+        `/functions/v1/api/api/v1/integration/connections/${encodeURIComponent(connectionId)}/test`;
+
+      actionUrl.search = "";
+
+      const headers = new Headers(req.headers);
+      headers.delete("content-length");
+
+      const actionRequest = new Request(actionUrl, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          institution_id: institutionId,
+        }),
+      });
+
+      const result = await handleIntegrationRoute({
+        ...context,
+        req: actionRequest,
+      });
+
+      if (!result) {
+        throw badRequest(
+          "The existing connection-test handler was not found.",
+        );
+      }
+
+      return result;
+    }
+
+    // Resolve actions only to fixed, approved Academics routes.
+    // Callers cannot supply arbitrary paths or HTTP methods.
+    const academicActions: Record<
+      string,
+      {
+        resource: "sessions" | "terms";
+        method: "GET" | "POST" | "PATCH";
+        requiresId: boolean;
+      }
+    > = {
+      "academics.sessions.list": {
+        resource: "sessions",
+        method: "GET",
+        requiresId: false,
+      },
+
+      "academics.terms.list": {
+        resource: "terms",
+        method: "GET",
+        requiresId: false,
+      },
+
+      "academics.sessions.create": {
+        resource: "sessions",
+        method: "POST",
+        requiresId: false,
+      },
+
+      "academics.terms.create": {
+        resource: "terms",
+        method: "POST",
+        requiresId: false,
+      },
+
+      "academics.sessions.update": {
+        resource: "sessions",
+        method: "PATCH",
+        requiresId: true,
+      },
+
+      "academics.terms.update": {
+        resource: "terms",
+        method: "PATCH",
+        requiresId: true,
+      },
+    };
+
+    const academicAction = academicActions[actionCode];
+
+    if (!academicAction) {
+      throw badRequest(
+        "This registered action does not yet have an execution handler.",
+      );
+    }
+
+    // Writes require an explicit confirmation flag.
+    if (
+      action.requiresConfirmation &&
+      body.confirmed !== true
+    ) {
+      return response(
+        {
+          success: false,
+          error: {
+            code: "CONFIRMATION_REQUIRED",
+            message:
+              "Explicit confirmation is required before executing this action.",
+          },
+          data: {
+            action_code: actionCode,
+            requires_confirmation: true,
+            execution_status: "not_executed",
+          },
+        },
+        409,
+      );
+    }
+
+    let resourceId = "";
+
+    if (academicAction.requiresId) {
+      resourceId =
+        typeof body.resource_id === "string"
+          ? body.resource_id.trim()
+          : "";
+
+      if (!validUuid(resourceId)) {
+        throw badRequest(
+          "A valid resource_id UUID is required for this update.",
+        );
+      }
+    }
+
+    const actionUrl = new URL(req.url);
+
+    actionUrl.pathname =
+      `/functions/v1/api/api/v1/academics/${academicAction.resource}` +
+      (resourceId ? `/${encodeURIComponent(resourceId)}` : "");
+
+    actionUrl.search = "";
+    actionUrl.searchParams.set(
+      "institution_id",
+      institutionId,
+    );
+
+    // Whitelist optional filters for read actions.
+    if (academicAction.method === "GET") {
+      const filters = record(body.filters)
+        ? body.filters
+        : {};
+
+      const allowedFilters =
+        academicAction.resource === "sessions"
+          ? ["is_active", "status"]
+          : [
+              "is_active",
+              "academic_session_id",
+            ];
+
+      for (const key of allowedFilters) {
+        const value = filters[key];
+
+        if (value === undefined) {
+          continue;
+        }
+
+        if (typeof value !== "string") {
+          throw badRequest(
+            `The ${key} filter must be a string.`,
+          );
+        }
+
+        actionUrl.searchParams.set(key, value);
+      }
+    }
+
+    let payload: Record<string, unknown> | null = null;
+
+    if (
+      academicAction.method === "POST" ||
+      academicAction.method === "PATCH"
+    ) {
+      if (!record(body.payload)) {
+        throw badRequest(
+          "A payload JSON object is required for this write action.",
+        );
+      }
+
+      payload = body.payload;
+    }
+
+    // Forward the caller's authentication token. The Academics
+    // handler independently checks permissions and institution scope.
+    const headers = new Headers(req.headers);
+    headers.delete("content-length");
+
+    if (payload) {
+      headers.set("content-type", "application/json");
+    }
+
+    const actionRequest = new Request(actionUrl, {
+      method: academicAction.method,
+      headers,
+      ...(payload
+        ? { body: JSON.stringify(payload) }
+        : {}),
+    });
+
+    const result = await handleAcademicsRoute({
+      ...context,
+      req: actionRequest,
+    });
+
+    if (!result) {
+      throw badRequest(
+        "The requested Academics handler was not found.",
+      );
+    }
+
+    return result;
+  }
+  if (
+    req.method === "POST" &&
+    path === "/api/v1/integration/actions/resolve"
+  ) {
+    let body: Record<string, unknown>;
+
+    try {
+      const parsed: unknown = await req.json();
+
+      if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
+        throw new Error();
+      }
+
+      body = parsed as Record<string, unknown>;
+    } catch {
+      throw badRequest("A valid JSON request body is required.");
+    }
+
+      // Execute an explicitly approved Integration Platform action.
+
+    const actionCode =
+      typeof body.action_code === "string"
+        ? body.action_code.trim()
+        : "";
+        
+
+    const institutionId =
+      typeof body.institution_id === "string"
+        ? body.institution_id.trim()
+        : "";
+
+    if (!actionCode) {
+      throw badRequest("action_code is required.");
+    }
+
+    const action = resolveIntegrationAction(actionCode);
+
+    if (!action) {
+      throw badRequest("This action is not registered.");
+    }
+
+    if (action.requiresInstitution && !institutionId) {
+      throw badRequest(
+        "This action requires an institution context.",
+      );
+    }
+
+    if (institutionId) {
+      await authorize(user.id, institutionId, action.permission);
+    }
+
+    return jsonResponse({
+      success: true,
+      data: {
+        action_code: action.code,
+        description: action.description,
+        requires_confirmation: action.requiresConfirmation,
+        execution_status: "not_executed",
+      },
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+
+
+  const route = `${method} ${path}`;
+  const connectionRoute = connectionMatch(path);
+  const endpointRoute = endpointMatch(path);
+
+    const knownRoutes = new Set([
+    `GET ${BASE}/providers`,
+    `GET ${BASE}/definitions`,
+
+    `GET ${BASE}/connections`,
+    `POST ${BASE}/connections`,
+
+    `GET ${BASE}/endpoints`,
+    `POST ${BASE}/endpoints`,
+
+    `GET ${BASE}/webhooks`,
+    `POST ${BASE}/webhooks`,
+
+    `GET ${BASE}/webhook-deliveries`,
+    `POST ${BASE}/webhook-deliveries/retry`,
+
+    `GET ${BASE}/sync-jobs`,
+    `POST ${BASE}/sync-jobs`,
+    `GET ${BASE}/sync-records`,
+
+    `GET ${BASE}/mappings`,
+    `POST ${BASE}/mappings`,
+
+    `GET ${BASE}/events`,
+    `POST ${BASE}/events`,
+
+    `GET ${BASE}/logs`,
+  ]);
+
+  const itemRoute =
+    (connectionRoute !== null &&
+      (
+        (method === "PATCH" && !connectionRoute[2]) ||
+        (method === "POST" &&
+          (
+            connectionRoute[2] === "disconnect" ||
+            connectionRoute[2] === "test"
+          ))
+      )) ||
+    (endpointRoute !== null &&
+      (method === "PATCH" || method === "DELETE"));
+
+  if (!knownRoutes.has(route) && !itemRoute) {
+    return null;
+  }
+
+  const admin = getAdminClient();
+
+  // ---------------------------------------------------------
+  // PROVIDER REGISTRY
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/providers`) {
+    const supabase = userClient(req);
+
+    const { data, error } = await supabase
+      .from("integration_providers")
+      .select(
+        "id,code,name,description,provider_type,website_url,documentation_url,logo_url,is_active",
+      )
+      .eq("is_active", true)
+      .order("name");
+
+    if (error) {
+      console.error("Integration provider query failed:", error.code);
+      return errorResponse("Unable to retrieve providers.", 500);
+    }
+
+    return jsonResponse({
+      success: true,
+      data: data ?? [],
+      count: data?.length ?? 0,
+    });
+  }
+
+  // ---------------------------------------------------------
+  // INTEGRATION DEFINITION REGISTRY
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/definitions`) {
+    const supabase = userClient(req);
+    const providerId = url.searchParams.get("provider_id");
+
+    if (providerId !== null && !validUuid(providerId)) {
+      throw badRequest("provider_id must be a valid UUID.");
+    }
+
+    let query = supabase
+      .from("integration_definitions")
+      .select(
+        "id,provider_id,code,name,description,integration_type,configuration_schema,supported_operations,is_active",
+      )
+      .eq("is_active", true)
+      .order("name");
+
+    if (providerId) {
+      query = query.eq("provider_id", providerId);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      console.error("Integration definition query failed:", error.code);
+      return errorResponse("Unable to retrieve definitions.", 500);
+    }
+
+    return jsonResponse({
+      success: true,
+      data: data ?? [],
+      count: data?.length ?? 0,
+    });
+  }
+
+  // ---------------------------------------------------------
+  // LIST INSTITUTION CONNECTIONS
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/connections`) {
+    const institutionId = url.searchParams.get("institution_id");
+
+    if (!validUuid(institutionId)) {
+      throw badRequest("A valid institution_id is required.");
+    }
+
+    await authorize(user.id, institutionId, READ_PERMISSION);
+
+    const { data, error } = await admin
+      .from("institution_integrations")
+      .select(`
+        id,
+        institution_id,
+        integration_definition_id,
+        name,
+        status,
+        created_at,
+        updated_at,
+        integration_connections(
+          id,
+          connection_type,
+          external_connection_id,
+          access_scopes,
+          status,
+          expires_at,
+          last_used_at,
+          created_at,
+          updated_at
+        )
+      `)
+      .eq("institution_id", institutionId)
+      .order("updated_at", { ascending: false });
+
+    if (error) {
+      console.error("Connection list failed:", error.code);
+      return errorResponse("Unable to retrieve connections.", 500);
+    }
+
+    return jsonResponse({
+      success: true,
+      institution_id: institutionId,
+      data: data ?? [],
+      count: data?.length ?? 0,
+    });
+  }
+
+  // ---------------------------------------------------------
+  // CREATE CONNECTION
+  // ---------------------------------------------------------
+
+  if (route === `POST ${BASE}/connections`) {
+    const body: unknown = await req.json().catch(() => null);
+
+    if (!record(body)) {
+      throw badRequest("A valid JSON request body is required.");
+    }
+
+    const institutionId = body.institution_id;
+    const definitionId = body.integration_definition_id;
+    const name = body.name;
+    const connectionType = body.connection_type ?? "api";
+
+    if (!validUuid(institutionId)) {
+      throw badRequest("institution_id must be a valid UUID.");
+    }
+
+    if (!validUuid(definitionId)) {
+      throw badRequest(
+        "integration_definition_id must be a valid UUID.",
+      );
+    }
+
+    if (
+      typeof name !== "string" ||
+      name.trim().length < 1 ||
+      name.trim().length > 150
+    ) {
+      throw badRequest("name must contain 1â€“150 characters.");
+    }
+
+    if (
+      typeof connectionType !== "string" ||
+      !["api", "oauth2", "webhook", "database", "other"].includes(
+        connectionType,
+      )
+    ) {
+      throw badRequest("connection_type is not supported.");
+    }
+
+    await authorize(user.id, institutionId, MANAGE_PERMISSION);
+
+    const { data: definition, error: definitionError } = await admin
+      .from("integration_definitions")
+      .select("id")
+      .eq("id", definitionId)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (definitionError) {
+      console.error("Definition validation failed:", definitionError.code);
+      return errorResponse(
+        "Unable to validate integration definition.",
+        500,
+      );
+    }
+
+    if (!definition) {
+      throw badRequest("The integration definition is unavailable.");
+    }
+
+    const { data: parent, error: parentError } = await admin
+      .from("institution_integrations")
+      .insert({
+        institution_id: institutionId,
+        integration_definition_id: definitionId,
+        name: name.trim(),
+        status: "pending",
+        created_by: user.id,
+        updated_by: user.id,
+      })
+      .select(
+        "id,institution_id,integration_definition_id,name,status,created_at,updated_at",
+      )
+      .single();
+
+    if (parentError || !parent) {
+      console.error(
+        "Parent integration creation failed:",
+        parentError?.code,
+      );
+
+      return errorResponse(
+        parentError?.code === "23505"
+          ? "This integration already exists."
+          : "Unable to create the integration.",
+        parentError?.code === "23505" ? 409 : 400,
+      );
+    }
+
+    const { data: connection, error: connectionError } = await admin
+      .from("integration_connections")
+      .insert({
+        institution_integration_id: parent.id,
+        connection_type: connectionType,
+        status: "pending",
+        access_scopes: [],
+      })
+      .select(
+        "id,institution_integration_id,connection_type,external_connection_id,access_scopes,status,expires_at,last_used_at,created_at,updated_at",
+      )
+      .single();
+
+    if (connectionError || !connection) {
+      const { error: rollbackError } = await admin
+        .from("institution_integrations")
+        .delete()
+        .eq("id", parent.id);
+
+      if (rollbackError) {
+        console.error(
+          "Integration creation rollback failed:",
+          rollbackError.code,
+        );
+      }
+
+      console.error(
+        "Connection creation failed:",
+        connectionError?.code,
+      );
+
+      return errorResponse(
+        "Unable to create the integration connection.",
+        400,
+      );
+    }
+
+    return response(
+      {
+        success: true,
+        data: {
+          integration: parent,
+          connection,
+        },
+      },
+      201,
+    );
+  }
+
+  // ---------------------------------------------------------
+  // LIST ENDPOINTS
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/endpoints`) {
+    const institutionId = url.searchParams.get("institution_id");
+
+    if (!validUuid(institutionId)) {
+      throw badRequest("A valid institution_id is required.");
+    }
+
+    await authorize(user.id, institutionId, READ_PERMISSION);
+
+    const { data: integrations, error: integrationError } = await admin
+      .from("institution_integrations")
+      .select("id")
+      .eq("institution_id", institutionId);
+
+    if (integrationError) {
+      console.error(
+        "Endpoint integration lookup failed:",
+        integrationError.code,
+      );
+
+      return errorResponse(
+        "Unable to retrieve integration endpoints.",
+        500,
+      );
+    }
+
+    const integrationIds = (integrations ?? []).map((item) => item.id);
+
+    if (integrationIds.length === 0) {
+      return jsonResponse({
+        success: true,
+        data: [],
+        count: 0,
+      });
+    }
+
+    const { data, error } = await admin
+      .from("integration_endpoints")
+      .select(
+        "id,institution_integration_id,name,endpoint_type,url,http_method,timeout_ms,is_active,created_at,updated_at",
+      )
+      .in("institution_integration_id", integrationIds)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) {
+      console.error("Endpoint listing failed:", error.code);
+      return errorResponse(
+        "Unable to retrieve integration endpoints.",
+        500,
+      );
+    }
+
+    return jsonResponse({
+      success: true,
+      data: data ?? [],
+      count: data?.length ?? 0,
+    });
+  }
+
+  // ---------------------------------------------------------
+  // CREATE ENDPOINT
+  // ---------------------------------------------------------
+
+  if (route === `POST ${BASE}/endpoints`) {
+    const body: unknown = await req.json().catch(() => null);
+
+    if (!record(body)) {
+      throw badRequest("A valid JSON request body is required.");
+    }
+
+    const integrationId = body.institution_integration_id;
+    const name = body.name;
+    const endpointUrl = body.url;
+    const endpointType = body.endpoint_type ?? "api";
+    const httpMethod = body.http_method ?? "POST";
+    const timeoutMs = body.timeout_ms ?? 10000;
+
+    if (!validUuid(integrationId)) {
+      throw badRequest(
+        "institution_integration_id must be a valid UUID.",
+      );
+    }
+
+    if (
+      typeof name !== "string" ||
+      name.trim().length < 1 ||
+      name.trim().length > 150
+    ) {
+      throw badRequest("name must contain 1â€“150 characters.");
+    }
+
+    if (
+      typeof endpointUrl !== "string" ||
+      endpointUrl.length > 2048
+    ) {
+      throw badRequest("A valid endpoint URL is required.");
+    }
+
+    let parsedUrl: URL;
+
+    try {
+      parsedUrl = new URL(endpointUrl);
+    } catch {
+      throw badRequest("The endpoint URL is invalid.");
+    }
+
+    if (
+      parsedUrl.protocol !== "https:" ||
+      parsedUrl.username ||
+      parsedUrl.password
+    ) {
+      throw badRequest(
+        "Endpoints must use HTTPS and cannot contain URL credentials.",
+      );
+    }
+
+    if (
+      typeof endpointType !== "string" ||
+      !["api", "webhook", "sync", "other"].includes(endpointType)
+    ) {
+      throw badRequest("Unsupported endpoint_type.");
+    }
+
+    if (
+      typeof httpMethod !== "string" ||
+      !["GET", "POST", "PUT", "PATCH", "DELETE"].includes(
+        httpMethod.toUpperCase(),
+      )
+    ) {
+      throw badRequest("Unsupported HTTP method.");
+    }
+
+    if (
+      typeof timeoutMs !== "number" ||
+      !Number.isInteger(timeoutMs) ||
+      timeoutMs < 1000 ||
+      timeoutMs > 60000
+    ) {
+      throw badRequest(
+        "timeout_ms must be an integer between 1000 and 60000.",
+      );
+    }
+
+    const { data: integration, error: lookupError } = await admin
+      .from("institution_integrations")
+      .select("id,institution_id")
+      .eq("id", integrationId)
+      .maybeSingle();
+
+    if (lookupError) {
+      console.error("Endpoint parent lookup failed:", lookupError.code);
+      return errorResponse(
+        "Unable to validate the institution integration.",
+        500,
+      );
+    }
+
+    if (!integration) {
+      return errorResponse(
+        "Institution integration not found.",
+        404,
+      );
+    }
+
+    await authorize(
+      user.id,
+      integration.institution_id,
+      MANAGE_PERMISSION,
+    );
+
+    const { data, error } = await admin
+      .from("integration_endpoints")
+      .insert({
+        institution_integration_id: integrationId,
+        name: name.trim(),
+        endpoint_type: endpointType,
+        url: parsedUrl.toString(),
+        http_method: httpMethod.toUpperCase(),
+        timeout_ms: timeoutMs,
+        headers: {},
+        is_active: true,
+      })
+      .select(
+        "id,institution_integration_id,name,endpoint_type,url,http_method,timeout_ms,is_active,created_at,updated_at",
+      )
+      .single();
+
+    if (error) {
+      console.error("Endpoint creation failed:", error.code);
+      return errorResponse(
+        "Unable to register the integration endpoint.",
+        400,
+      );
+    }
+
+    return response(
+      {
+        success: true,
+        data,
+      },
+      201,
+    );
+  }
+
+  // ---------------------------------------------------------
+  // UPDATE OR DEACTIVATE ENDPOINT
+  // ---------------------------------------------------------
+
+  if (endpointRoute && (method === "PATCH" || method === "DELETE")) {
+    const endpointId = endpointRoute[1];
+
+    if (!validUuid(endpointId)) {
+      throw badRequest("Invalid endpoint ID.");
+    }
+
+    const { data: endpoint, error: endpointError } = await admin
+      .from("integration_endpoints")
+      .select(
+        "id,institution_integration_id,name,url,endpoint_type,http_method,timeout_ms,is_active",
+      )
+      .eq("id", endpointId)
+      .maybeSingle();
+
+    if (endpointError) {
+      console.error("Endpoint lookup failed:", endpointError.code);
+      return errorResponse("Unable to retrieve endpoint.", 500);
+    }
+
+    if (!endpoint) {
+      return errorResponse("Endpoint not found.", 404);
+    }
+
+    const { data: integration, error: integrationError } = await admin
+      .from("institution_integrations")
+      .select("id,institution_id")
+      .eq("id", endpoint.institution_integration_id)
+      .maybeSingle();
+
+    if (integrationError) {
+      console.error(
+        "Endpoint integration lookup failed:",
+        integrationError.code,
+      );
+
+      return errorResponse(
+        "Unable to retrieve the associated integration.",
+        500,
+      );
+    }
+
+    if (!integration) {
+      return errorResponse(
+        "Associated integration not found.",
+        404,
+      );
+    }
+
+    await authorize(
+      user.id,
+      integration.institution_id,
+      MANAGE_PERMISSION,
+    );
+
+    // DELETE means soft-deactivation, not physical deletion.
+    if (method === "DELETE") {
+      if (!endpoint.is_active) {
+        return jsonResponse({
+          success: true,
+          message: "Endpoint is already inactive.",
+          endpoint_id: endpointId,
+          is_active: false,
+        });
+      }
+
+      const { data, error } = await admin
+        .from("integration_endpoints")
+        .update({
+          is_active: false,
+        })
+        .eq("id", endpointId)
+        .eq("institution_integration_id", integration.id)
+        .select("id,is_active,updated_at")
+        .maybeSingle();
+
+      if (error) {
+        console.error("Endpoint deactivation failed:", error.code);
+        return errorResponse(
+          "Unable to deactivate the endpoint.",
+          500,
+        );
+      }
+
+      if (!data) {
+        return errorResponse("Endpoint not found.", 404);
+      }
+
+      return jsonResponse({
+        success: true,
+        message: "Endpoint deactivated successfully.",
+        data,
+      });
+    }
+
+    const body: unknown = await req.json().catch(() => null);
+
+    if (!record(body)) {
+      throw badRequest("A valid JSON object is required.");
+    }
+
+    const allowedFields = [
+      "name",
+      "url",
+      "endpoint_type",
+      "http_method",
+      "timeout_ms",
+      "is_active",
+    ];
+
+    if (Object.keys(body).length === 0) {
+      throw badRequest("Provide at least one field to update.");
+    }
+
+    if (Object.keys(body).some((key) => !allowedFields.includes(key))) {
+      throw badRequest("Unsupported endpoint field.");
+    }
+
+    const updates: Record<string, unknown> = {};
+
+    if ("name" in body) {
+      if (
+        typeof body.name !== "string" ||
+        body.name.trim().length < 1 ||
+        body.name.trim().length > 150
+      ) {
+        throw badRequest(
+          "Endpoint name must contain 1â€“150 characters.",
+        );
+      }
+
+      updates.name = body.name.trim();
+    }
+
+    if ("url" in body) {
+      if (typeof body.url !== "string" || body.url.length > 2048) {
+        throw badRequest("A valid HTTPS endpoint URL is required.");
+      }
+
+      let parsedUrl: URL;
+
+      try {
+        parsedUrl = new URL(body.url);
+      } catch {
+        throw badRequest("A valid HTTPS endpoint URL is required.");
+      }
+
+      if (
+        parsedUrl.protocol !== "https:" ||
+        parsedUrl.username ||
+        parsedUrl.password
+      ) {
+        throw badRequest(
+          "Endpoint URLs must use HTTPS and contain no embedded credentials.",
+        );
+      }
+
+      updates.url = parsedUrl.toString();
+    }
+
+    if ("endpoint_type" in body) {
+      if (
+        typeof body.endpoint_type !== "string" ||
+        !["api", "webhook", "sync", "other"].includes(
+          body.endpoint_type,
+        )
+      ) {
+        throw badRequest("Invalid endpoint type.");
+      }
+
+      updates.endpoint_type = body.endpoint_type;
+    }
+
+    if ("http_method" in body) {
+      if (
+        typeof body.http_method !== "string" ||
+        !["GET", "POST", "PUT", "PATCH", "DELETE"].includes(
+          body.http_method.toUpperCase(),
+        )
+      ) {
+        throw badRequest("Invalid HTTP method.");
+      }
+
+      updates.http_method = body.http_method.toUpperCase();
+    }
+
+    if ("timeout_ms" in body) {
+      if (
+        typeof body.timeout_ms !== "number" ||
+        !Number.isInteger(body.timeout_ms) ||
+        body.timeout_ms < 1000 ||
+        body.timeout_ms > 60000
+      ) {
+        throw badRequest(
+          "Timeout must be an integer between 1000 and 60000 milliseconds.",
+        );
+      }
+
+      updates.timeout_ms = body.timeout_ms;
+    }
+
+    if ("is_active" in body) {
+      if (typeof body.is_active !== "boolean") {
+        throw badRequest("is_active must be a boolean.");
+      }
+
+      updates.is_active = body.is_active;
+    }
+
+    const { data, error } = await admin
+      .from("integration_endpoints")
+      .update(updates)
+      .eq("id", endpointId)
+      .eq("institution_integration_id", integration.id)
+      .select(
+        "id,institution_integration_id,name,url,endpoint_type,http_method,timeout_ms,is_active,created_at,updated_at",
+      )
+      .maybeSingle();
+
+    if (error) {
+      console.error("Endpoint update failed:", error.code);
+      return errorResponse("Unable to update endpoint.", 500);
+    }
+
+    if (!data) {
+      return errorResponse("Endpoint not found.", 404);
+    }
+
+    return jsonResponse({
+      success: true,
+      data,
+    });
+
+
+  }
+
+    // ---------------------------------------------------------
+  // WEBHOOK ENDPOINTS
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/webhooks`) {
+    const institutionId = url.searchParams.get("institution_id");
+
+    if (!validUuid(institutionId)) {
+      return errorResponse("A valid institution_id is required.", 400);
+    }
+
+    await authorize(user.id, institutionId, READ_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_webhook_endpoints")
+      .select(
+        "id,institution_id,name,endpoint_url,subscribed_events,status,retry_enabled,max_retries,created_by,created_at,updated_at",
+      )
+      .eq("institution_id", institutionId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) return errorResponse("Unable to load webhook endpoints.", 500);
+    return response(data ?? []);
+  }
+
+  if (route === `POST ${BASE}/webhooks`) {
+    const body = (await readRecord(req)) ?? {};
+    const institutionId = body.institution_id;
+    const name = body.name;
+    const endpointUrl = body.endpoint_url;
+    const subscribedEvents = body.subscribed_events;
+    const retryEnabled = body.retry_enabled ?? true;
+    const maxRetries = body.max_retries ?? 5;
+
+    if (!validUuid(institutionId)) {
+      return errorResponse("A valid institution_id is required.", 400);
+    }
+
+    if (typeof name !== "string" || !name.trim() || name.length > 150) {
+      return errorResponse("A valid webhook name is required.", 400);
+    }
+
+    if (
+      typeof endpointUrl !== "string" ||
+      endpointUrl.length > 2048
+    ) {
+      return errorResponse("A valid HTTPS endpoint_url is required.", 400);
+    }
+
+    let parsedEndpoint: URL;
+
+    try {
+      parsedEndpoint = new URL(endpointUrl);
+    } catch {
+      return errorResponse("The webhook endpoint URL is invalid.", 400);
+    }
+
+    if (
+      parsedEndpoint.protocol !== "https:" ||
+      parsedEndpoint.username ||
+      parsedEndpoint.password
+    ) {
+      return errorResponse(
+        "Webhook endpoints must use HTTPS and cannot contain embedded credentials.",
+        400,
+      );
+    }
+
+    if (
+      !Array.isArray(subscribedEvents) ||
+      subscribedEvents.length === 0 ||
+      subscribedEvents.length > 100 ||
+      !subscribedEvents.every(
+        (event) =>
+          typeof event === "string" &&
+          event.trim().length > 0 &&
+          event.length <= 150,
+      )
+    ) {
+      return errorResponse("A valid subscribed_events array is required.", 400);
+    }
+
+    if (typeof retryEnabled !== "boolean") {
+      return errorResponse("retry_enabled must be a boolean.", 400);
+    }
+
+    if (
+  typeof maxRetries !== "number" ||
+  !Number.isInteger(maxRetries) ||
+  maxRetries < 0 ||
+  maxRetries > 10
+) {
+  return errorResponse(
+    "max_retries must be an integer between 0 and 10.",
+    400,
+  );
+}
+
+    await authorize(user.id, institutionId, MANAGE_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_webhook_endpoints")
+      .insert({
+        institution_id: institutionId,
+        name: name.trim(),
+        endpoint_url: parsedEndpoint.toString(),
+        subscribed_events: subscribedEvents,
+        retry_enabled: retryEnabled,
+        max_retries: maxRetries,
+        created_by: user.id,
+        status: "active",
+      })
+      .select(
+        "id,institution_id,name,endpoint_url,subscribed_events,status,retry_enabled,max_retries,created_at",
+      )
+      .single();
+
+    if (error) return errorResponse("Unable to create webhook endpoint.", 500);
+    return response(data, 201);
+  }
+
+  // ---------------------------------------------------------
+  // WEBHOOK DELIVERY HISTORY
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/webhook-deliveries`) {
+    const endpointId = url.searchParams.get("webhook_endpoint_id");
+
+    if (!validUuid(endpointId)) {
+      return errorResponse("A valid webhook_endpoint_id is required.", 400);
+    }
+
+    const { data: endpoint, error: endpointError } = await admin
+      .from("integration_webhook_endpoints")
+      .select("id,institution_id")
+      .eq("id", endpointId)
+      .maybeSingle();
+
+    if (endpointError) {
+      return errorResponse("Unable to verify the webhook endpoint.", 500);
+    }
+
+    if (!endpoint) return errorResponse("Webhook endpoint not found.", 404);
+
+    await authorize(user.id, endpoint.institution_id, READ_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_webhook_deliveries")
+      .select(
+        "id,webhook_endpoint_id,event_type,event_id,attempt_number,status,response_status_code,error_message,scheduled_at,delivered_at,created_at,updated_at",
+      )
+      .eq("webhook_endpoint_id", endpointId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) return errorResponse("Unable to load webhook deliveries.", 500);
+    return response(data ?? []);
+  }
+
+  if (route === `POST ${BASE}/webhook-deliveries/retry`) {
+const body = await readRecord(req);
+
+if (!body) {
+  return errorResponse("A valid JSON request body is required.", 400);
+}    const deliveryId = body.delivery_id;
+
+    if (!validUuid(deliveryId)) {
+      return errorResponse("A valid delivery_id is required.", 400);
+    }
+
+    const { data: delivery, error: deliveryError } = await admin
+      .from("integration_webhook_deliveries")
+      .select(
+        "id,webhook_endpoint_id,status,attempt_number",
+      )
+      .eq("id", deliveryId)
+      .maybeSingle();
+
+    if (deliveryError) {
+      return errorResponse("Unable to load webhook delivery.", 500);
+    }
+
+    if (!delivery) return errorResponse("Webhook delivery not found.", 404);
+
+    const { data: endpoint, error: endpointError } = await admin
+      .from("integration_webhook_endpoints")
+      .select("id,institution_id,status,retry_enabled,max_retries")
+      .eq("id", delivery.webhook_endpoint_id)
+      .maybeSingle();
+
+    if (endpointError) {
+      return errorResponse("Unable to verify webhook endpoint.", 500);
+    }
+
+    if (!endpoint) return errorResponse("Webhook endpoint not found.", 404);
+
+    await authorize(user.id, endpoint.institution_id, MANAGE_PERMISSION);
+
+    if (endpoint.status !== "active" || !endpoint.retry_enabled) {
+      return errorResponse(
+        "This webhook endpoint is inactive or retries are disabled.",
+        409,
+      );
+    }
+
+    if (delivery.status !== "failed") {
+      return errorResponse(
+        "Only failed deliveries can be retried.",
+        409,
+      );
+    }
+
+    if (delivery.attempt_number >= endpoint.max_retries + 1) {
+      return errorResponse("The webhook retry limit has been reached.", 409);
+    }
+
+    const { data, error } = await admin
+      .from("integration_webhook_deliveries")
+      .update({
+        status: "pending",
+        scheduled_at: new Date().toISOString(),
+        attempt_number: delivery.attempt_number + 1,
+        error_message: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", deliveryId)
+      .eq("status", "failed")
+      .select("id,status,attempt_number,scheduled_at")
+      .maybeSingle();
+
+    if (error) return errorResponse("Unable to queue webhook retry.", 500);
+
+    if (!data) {
+      return errorResponse(
+        "The delivery changed before it could be queued. Refresh and try again.",
+        409,
+      );
+    }
+
+    return response({
+      message: "Retry queued. A delivery worker must process it.",
+      delivery: data,
+    });
+  }
+
+  // ---------------------------------------------------------
+  // SYNCHRONIZATION JOBS
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/sync-jobs`) {
+    const institutionId = url.searchParams.get("institution_id");
+
+    if (!validUuid(institutionId)) {
+      return errorResponse("A valid institution_id is required.", 400);
+    }
+
+    await authorize(user.id, institutionId, READ_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_sync_jobs")
+      .select(
+        "id,institution_id,institution_integration_id,direction,resource_type,status,records_processed,records_created,records_updated,records_failed,error_message,started_at,completed_at,created_at,updated_at",
+      )
+      .eq("institution_id", institutionId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) return errorResponse("Unable to load synchronization jobs.", 500);
+    return response(data ?? []);
+  }
+
+  if (route === `POST ${BASE}/sync-jobs`) {
+    const body = (await readRecord(req)) ?? {};
+    const institutionId = body.institution_id;
+    const integrationId = body.institution_integration_id;
+    const direction = body.direction;
+    const resourceType = body.resource_type;
+
+    if (!validUuid(institutionId) || !validUuid(integrationId)) {
+      return errorResponse(
+        "Valid institution_id and institution_integration_id are required.",
+        400,
+      );
+    }
+
+    if (!["inbound", "outbound", "bidirectional"].includes(String(direction))) {
+      return errorResponse(
+        "direction must be inbound, outbound, or bidirectional.",
+        400,
+      );
+    }
+
+    if (
+      typeof resourceType !== "string" ||
+      !resourceType.trim() ||
+      resourceType.length > 100
+    ) {
+      return errorResponse("A valid resource_type is required.", 400);
+    }
+
+    const { data: integration, error: integrationError } = await admin
+      .from("institution_integrations")
+      .select("id,institution_id,status")
+      .eq("id", integrationId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+
+    if (integrationError) {
+      return errorResponse("Unable to verify institution integration.", 500);
+    }
+
+    if (!integration) {
+      return errorResponse(
+        "The integration does not belong to this institution.",
+        404,
+      );
+    }
+
+    if (integration.status !== "active") {
+      return errorResponse("The integration is not active.", 409);
+    }
+
+    await authorize(user.id, institutionId, MANAGE_PERMISSION);
+
+    const { data: job, error: jobError } = await admin
+      .from("integration_sync_jobs")
+      .insert({
+        institution_id: institutionId,
+        institution_integration_id: integrationId,
+        direction,
+        resource_type: resourceType.trim(),
+        status: "queued",
+      })
+      .select("*")
+      .single();
+
+    if (jobError) return errorResponse("Unable to create synchronization job.", 500);
+
+    const { error: queueError } = await admin
+      .from("background_jobs")
+      .insert({
+        job_name: "integration.sync",
+        queue_name: "integration",
+        payload: {
+          sync_job_id: job.id,
+          institution_integration_id: integrationId,
+          direction,
+          resource_type: resourceType.trim(),
+        },
+        institution_id: institutionId,
+        status: "queued",
+      });
+
+    if (queueError) {
+      await admin
+        .from("integration_sync_jobs")
+        .delete()
+        .eq("id", job.id)
+        .eq("status", "queued");
+
+      return errorResponse(
+        "The synchronization job could not be queued. No job was accepted.",
+        500,
+      );
+    }
+
+    return response({
+      message: "Synchronization job queued for background processing.",
+      job,
+    }, 201);
+  }
+
+  // ---------------------------------------------------------
+  // SYNCHRONIZATION RECORDS
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/sync-records`) {
+    const syncJobId = url.searchParams.get("sync_job_id");
+
+    if (!validUuid(syncJobId)) {
+      return errorResponse("A valid sync_job_id is required.", 400);
+    }
+
+    const { data: job, error: jobError } = await admin
+      .from("integration_sync_jobs")
+      .select("id,institution_id")
+      .eq("id", syncJobId)
+      .maybeSingle();
+
+    if (jobError) return errorResponse("Unable to verify synchronization job.", 500);
+    if (!job) return errorResponse("Synchronization job not found.", 404);
+
+    await authorize(user.id, job.institution_id, READ_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_sync_records")
+      .select(
+        "id,sync_job_id,resource_type,local_record_id,external_record_id,operation,status,error_message,metadata,created_at,updated_at",
+      )
+      .eq("sync_job_id", syncJobId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) return errorResponse("Unable to load synchronization records.", 500);
+    return response(data ?? []);
+  }
+
+  // ---------------------------------------------------------
+  // FIELD MAPPINGS
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/mappings`) {
+    const integrationId = url.searchParams.get("institution_integration_id");
+
+    if (!validUuid(integrationId)) {
+      return errorResponse(
+        "A valid institution_integration_id is required.",
+        400,
+      );
+    }
+
+    const { data: integration, error: integrationError } = await admin
+      .from("institution_integrations")
+      .select("id,institution_id")
+      .eq("id", integrationId)
+      .maybeSingle();
+
+    if (integrationError) return errorResponse("Unable to verify integration.", 500);
+    if (!integration) return errorResponse("Integration not found.", 404);
+
+    await authorize(user.id, integration.institution_id, READ_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_mappings")
+      .select(
+        "id,institution_integration_id,resource_type,local_field,external_field,transformation_type,transformation_config,is_required,is_active,created_at,updated_at",
+      )
+      .eq("institution_integration_id", integrationId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) return errorResponse("Unable to load field mappings.", 500);
+    return response(data ?? []);
+  }
+
+  if (route === `POST ${BASE}/mappings`) {
+    const body = (await readRecord(req)) ?? {};
+    const integrationId = body.institution_integration_id;
+    const resourceType = body.resource_type;
+    const localField = body.local_field;
+    const externalField = body.external_field;
+    const transformationType = body.transformation_type ?? "direct";
+    const transformationConfig = body.transformation_config ?? {};
+    const isRequired = body.is_required ?? false;
+
+    if (!validUuid(integrationId)) {
+      return errorResponse(
+        "A valid institution_integration_id is required.",
+        400,
+      );
+    }
+
+    for (
+      const [fieldName, value] of [
+        ["resource_type", resourceType],
+        ["local_field", localField],
+        ["external_field", externalField],
+      ] as const
+    ) {
+      if (
+        typeof value !== "string" ||
+        !value.trim() ||
+        value.length > 150
+      ) {
+        return errorResponse(`${fieldName} is required and must be valid.`, 400);
+      }
+    }
+
+    if (
+      typeof transformationType !== "string" ||
+      !["direct", "static", "lookup", "custom"].includes(transformationType)
+    ) {
+      return errorResponse("Unsupported transformation_type.", 400);
+    }
+
+    if (
+      !transformationConfig ||
+      typeof transformationConfig !== "object" ||
+      Array.isArray(transformationConfig)
+    ) {
+      return errorResponse("transformation_config must be an object.", 400);
+    }
+
+    if (typeof isRequired !== "boolean") {
+      return errorResponse("is_required must be a boolean.", 400);
+    }
+
+    const { data: integration, error: integrationError } = await admin
+      .from("institution_integrations")
+      .select("id,institution_id")
+      .eq("id", integrationId)
+      .maybeSingle();
+
+    if (integrationError) return errorResponse("Unable to verify integration.", 500);
+    if (!integration) return errorResponse("Integration not found.", 404);
+
+    await authorize(user.id, integration.institution_id, MANAGE_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_mappings")
+      .insert({
+        institution_integration_id: integrationId,
+        resource_type: (resourceType as string).trim(),
+        local_field: (localField as string).trim(),
+        external_field: (externalField as string).trim(),
+        transformation_type: transformationType,
+        transformation_config: transformationConfig,
+        is_required: isRequired,
+        is_active: true,
+      })
+      .select("*")
+      .single();
+
+    if (error) return errorResponse("Unable to create field mapping.", 500);
+    return response(data, 201);
+  }
+
+  // ---------------------------------------------------------
+  // INTEGRATION EVENTS
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/events`) {
+    const institutionId = url.searchParams.get("institution_id");
+
+    if (!validUuid(institutionId)) {
+      return errorResponse("A valid institution_id is required.", 400);
+    }
+
+    await authorize(user.id, institutionId, READ_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_events")
+      .select(
+        "id,institution_id,institution_integration_id,event_type,event_source,event_key,processed,processed_at,error_message,created_at",
+      )
+      .eq("institution_id", institutionId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) return errorResponse("Unable to load integration events.", 500);
+    return response(data ?? []);
+  }
+
+  if (route === `POST ${BASE}/events`) {
+    const body = (await readRecord(req)) ?? {};
+    const institutionId = body.institution_id;
+    const integrationId = body.institution_integration_id ?? null;
+    const eventType = body.event_type;
+    const eventSource = body.event_source ?? null;
+    const eventKey = body.event_key ?? null;
+    const payload = body.payload ?? {};
+
+    if (!validUuid(institutionId)) {
+      return errorResponse("A valid institution_id is required.", 400);
+    }
+
+    if (
+      typeof eventType !== "string" ||
+      !eventType.trim() ||
+      eventType.length > 150
+    ) {
+      return errorResponse("A valid event_type is required.", 400);
+    }
+
+    if (integrationId !== null && !validUuid(integrationId)) {
+      return errorResponse(
+        "institution_integration_id must be a valid UUID when provided.",
+        400,
+      );
+    }
+
+    if (
+      eventSource !== null &&
+      (typeof eventSource !== "string" || eventSource.length > 150)
+    ) {
+      return errorResponse("event_source is invalid.", 400);
+    }
+
+    if (
+      eventKey !== null &&
+      (typeof eventKey !== "string" || !eventKey.trim() || eventKey.length > 255)
+    ) {
+      return errorResponse("event_key is invalid.", 400);
+    }
+
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      Array.isArray(payload)
+    ) {
+      return errorResponse("payload must be a JSON object.", 400);
+    }
+
+    await authorize(user.id, institutionId, MANAGE_PERMISSION);
+
+    if (integrationId) {
+      const { data: integration, error: integrationError } = await admin
+        .from("institution_integrations")
+        .select("id")
+        .eq("id", integrationId)
+        .eq("institution_id", institutionId)
+        .maybeSingle();
+
+      if (integrationError) {
+        return errorResponse("Unable to verify institution integration.", 500);
+      }
+
+      if (!integration) {
+        return errorResponse(
+          "The integration does not belong to this institution.",
+          400,
+        );
+      }
+    }
+
+    if (eventKey) {
+      const { data: existing, error: existingError } = await admin
+        .from("integration_events")
+        .select("id,institution_id,event_type,event_key,processed,created_at")
+        .eq("institution_id", institutionId)
+        .eq("event_type", eventType.trim())
+        .eq("event_key", eventKey)
+        .maybeSingle();
+
+      if (existingError) {
+        return errorResponse("Unable to check event idempotency.", 500);
+      }
+
+      if (existing) {
+        return response({ duplicate: true, event: existing });
+      }
+    }
+
+    const { data, error } = await admin
+      .from("integration_events")
+      .insert({
+        institution_id: institutionId,
+        institution_integration_id: integrationId,
+        event_type: eventType.trim(),
+        event_source: eventSource,
+        event_key: eventKey,
+        payload,
+        processed: false,
+      })
+      .select(
+        "id,institution_id,institution_integration_id,event_type,event_source,event_key,processed,created_at",
+      )
+      .single();
+
+    if (error) return errorResponse("Unable to record integration event.", 500);
+
+    return response({
+      message: "Event recorded for processing.",
+      event: data,
+    }, 201);
+  }
+
+  // ---------------------------------------------------------
+  // INTEGRATION API LOGS
+  // ---------------------------------------------------------
+
+  if (route === `GET ${BASE}/logs`) {
+    const institutionId = url.searchParams.get("institution_id");
+
+    if (!validUuid(institutionId)) {
+      return errorResponse("A valid institution_id is required.", 400);
+    }
+
+    await authorize(user.id, institutionId, READ_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_api_logs")
+      .select(
+        "id,institution_id,institution_integration_id,endpoint_id,direction,http_method,status,status_code,latency_ms,request_id,error_code,error_message,metadata,created_at",
+      )
+      .eq("institution_id", institutionId)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) return errorResponse("Unable to load integration API logs.", 500);
+    return response(data ?? []);
+  }
+
+  // ---------------------------------------------------------
+  // CONNECTION ITEM OPERATIONS
+  // ---------------------------------------------------------
+
+  if (!connectionRoute) {
+    return null;
+  }
+
+  const connectionId = connectionRoute[1];
+  const action = connectionRoute[2];
+
+  const { data: connection, error: lookupError } = await admin
+    .from("integration_connections")
+    .select(`
+      id,
+      institution_integration_id,
+      connection_type,
+      external_connection_id,
+      access_scopes,
+      status,
+      expires_at,
+      last_used_at,
+      institution_integrations!inner(
+        id,
+        institution_id,
+        integration_definition_id,
+        name,
+        status
+      )
+    `)
+    .eq("id", connectionId)
+    .maybeSingle();
+
+  if (lookupError) {
+    console.error("Connection lookup failed:", lookupError.code);
+    return errorResponse("Unable to locate the connection.", 500);
+  }
+
+  if (!connection) {
+    return errorResponse("Connection not found.", 404);
+  }
+
+  const parentValue = connection.institution_integrations;
+  const parent = Array.isArray(parentValue)
+    ? parentValue[0]
+    : parentValue;
+
+  if (!parent || !validUuid(parent.institution_id)) {
+    return errorResponse("Connection parent is invalid.", 500);
+  }
+
+  const institutionId = parent.institution_id;
+
+  if (method === "PATCH" && !action) {
+    await authorize(user.id, institutionId, MANAGE_PERMISSION);
+
+    const body: unknown = await req.json().catch(() => null);
+
+    if (!record(body)) {
+      throw badRequest("A valid JSON request body is required.");
+    }
+
+    const allowedFields = [
+      "connection_type",
+      "external_connection_id",
+      "access_scopes",
+    ];
+
+    if (Object.keys(body).some((key) => !allowedFields.includes(key))) {
+      throw badRequest("Unsupported connection field.");
+    }
+
+    const updates: Record<string, unknown> = {};
+
+    if ("connection_type" in body) {
+      if (
+        typeof body.connection_type !== "string" ||
+        !["api", "oauth2", "webhook", "database", "other"].includes(
+          body.connection_type,
+        )
+      ) {
+        throw badRequest("connection_type is not supported.");
+      }
+
+      updates.connection_type = body.connection_type;
+    }
+
+    if ("external_connection_id" in body) {
+      if (
+        body.external_connection_id !== null &&
+        (
+          typeof body.external_connection_id !== "string" ||
+          body.external_connection_id.length > 255
+        )
+      ) {
+        throw badRequest(
+          "external_connection_id must be at most 255 characters or null.",
+        );
+      }
+
+      updates.external_connection_id = body.external_connection_id;
+    }
+
+    if ("access_scopes" in body) {
+      if (
+        !Array.isArray(body.access_scopes) ||
+        !body.access_scopes.every(
+          (scope) =>
+            typeof scope === "string" && scope.length <= 150,
+        )
+      ) {
+        throw badRequest(
+          "access_scopes must be an array of strings.",
+        );
+      }
+
+      updates.access_scopes = body.access_scopes;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      throw badRequest("Provide at least one supported field to update.");
+    }
+
+    const { data, error } = await admin
+      .from("integration_connections")
+      .update(updates)
+      .eq("id", connectionId)
+      .eq(
+        "institution_integration_id",
+        connection.institution_integration_id,
+      )
+      .select(
+        "id,institution_integration_id,connection_type,external_connection_id,access_scopes,status,expires_at,last_used_at,created_at,updated_at",
+      )
+      .maybeSingle();
+
+    if (error) {
+      console.error("Connection update failed:", error.code);
+      return errorResponse("Unable to update the connection.", 400);
+    }
+
+    if (!data) {
+      return errorResponse("Connection not found.", 404);
+    }
+
+    return jsonResponse({
+      success: true,
+      data,
+    });
+  }
+
+  if (method === "POST" && action === "disconnect") {
+    await authorize(user.id, institutionId, MANAGE_PERMISSION);
+
+    const { data, error } = await admin
+      .from("integration_connections")
+      .update({
+        status: "inactive",
+      })
+      .eq("id", connectionId)
+      .select(
+        "id,institution_integration_id,connection_type,status,updated_at",
+      )
+      .maybeSingle();
+
+    if (error) {
+      console.error("Connection disconnect failed:", error.code);
+      return errorResponse("Unable to disconnect this connection.", 400);
+    }
+
+    if (!data) {
+      return errorResponse("Connection not found.", 404);
+    }
+
+    return jsonResponse({
+      success: true,
+      message: "Connection disconnected.",
+      data,
+    });
+  }
+
+  if (method === "POST" && action === "test") {
+    await authorize(user.id, institutionId, READ_PERMISSION);
+
+    const { data: definition, error } = await admin
+      .from("integration_definitions")
+      .select("id,is_active")
+      .eq("id", parent.integration_definition_id)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Connection readiness check failed:", error.code);
+      return errorResponse(
+        "Unable to check connection readiness.",
+        500,
+      );
+    }
+
+    const ready =
+      definition?.is_active === true &&
+      connection.status !== "inactive" &&
+      connection.status !== "revoked";
+
+    return jsonResponse({
+      success: true,
+      data: {
+        connection_id: connection.id,
+        status: connection.status,
+        configuration_check: ready ? "passed" : "failed",
+        provider_definition_available: definition?.is_active === true,
+        external_connectivity_tested: false,
+        checked_at: new Date().toISOString(),
+      },
+    });
+  }
+
+  return null;
+}
+
+========== 20260715234826_academic_sessions.sql ==========
+BEGIN;
+
+-- =============================================================================
+-- ACADEMIC SESSION STATUS ENUM
+-- =============================================================================
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_type
+        WHERE typname = 'academic_session_status'
+    ) THEN
+        CREATE TYPE public.academic_session_status AS ENUM (
+            'upcoming',
+            'active',
+            'completed',
+            'archived'
+        );
+    END IF;
+END $$;
+
+-- =============================================================================
+-- ACADEMIC SESSIONS
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS public.academic_sessions (
+
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID NOT NULL
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+
+    start_date DATE NOT NULL,
+
+    end_date DATE NOT NULL,
+
+    status public.academic_session_status
+        NOT NULL DEFAULT 'upcoming',
+
+    is_current BOOLEAN NOT NULL DEFAULT FALSE,
+
+    created_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    updated_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_session_dates
+        CHECK (start_date < end_date),
+
+    CONSTRAINT uq_session_name_per_institution
+        UNIQUE (institution_id, name)
+);
+
+-- =============================================================================
+-- COMMENTS
+-- =============================================================================
+
+COMMENT ON TABLE public.academic_sessions IS
+'Stores academic sessions for each institution.';
+
+COMMENT ON COLUMN public.academic_sessions.name IS
+'Example: 2025/2026 Academic Session';
+
+COMMENT ON COLUMN public.academic_sessions.is_current IS
+'Indicates the active academic session.';
+
+-- =============================================================================
+-- INDEXES
+-- =============================================================================
+
+CREATE INDEX IF NOT EXISTS idx_academic_sessions_institution
+ON public.academic_sessions(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_academic_sessions_status
+ON public.academic_sessions(status);
+
+CREATE INDEX IF NOT EXISTS idx_academic_sessions_current
+ON public.academic_sessions(is_current);
+
+-- =============================================================================
+-- UPDATED_AT TRIGGER
+-- =============================================================================
+
+DROP TRIGGER IF EXISTS academic_sessions_set_updated_at
+ON public.academic_sessions;
+
+CREATE TRIGGER academic_sessions_set_updated_at
+BEFORE UPDATE
+ON public.academic_sessions
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+COMMIT;
+========== 20260716000041_academic_terms.sql ==========
+BEGIN;
+
+-- =============================================================================
+-- ACADEMIC TERM TYPE ENUM
+-- =============================================================================
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_type
+        WHERE typname = 'academic_term_type'
+    ) THEN
+        CREATE TYPE public.academic_term_type AS ENUM (
+            'semester',
+            'trimester',
+            'quarter',
+            'term'
+        );
+    END IF;
+END $$;
+
+-- =============================================================================
+-- ACADEMIC TERMS
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS public.academic_terms (
+
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    institution_id UUID NOT NULL
+        REFERENCES public.institutions(id)
+        ON DELETE CASCADE,
+
+    academic_session_id UUID NOT NULL
+        REFERENCES public.academic_sessions(id)
+        ON DELETE CASCADE,
+
+    name TEXT NOT NULL,
+
+    term_number SMALLINT NOT NULL,
+
+    term_type public.academic_term_type NOT NULL,
+
+    start_date DATE NOT NULL,
+
+    end_date DATE NOT NULL,
+
+    is_current BOOLEAN NOT NULL DEFAULT FALSE,
+
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+
+    created_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    updated_by UUID
+        REFERENCES auth.users(id)
+        ON DELETE SET NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_term_dates
+        CHECK (start_date < end_date),
+
+    CONSTRAINT chk_term_number
+        CHECK (term_number > 0),
+
+    CONSTRAINT uq_term_per_session
+        UNIQUE (
+            academic_session_id,
+            term_number
+        )
+);
+
+-- =============================================================================
+-- COMMENTS
+-- =============================================================================
+
+COMMENT ON TABLE public.academic_terms IS
+'Stores academic terms such as Semester 1, Semester 2, Term 1, etc.';
+
+COMMENT ON COLUMN public.academic_terms.term_number IS
+'Sequential number of the term within an academic session.';
+
+COMMENT ON COLUMN public.academic_terms.term_type IS
+'Defines the academic structure used by the institution.';
+
+-- =============================================================================
+-- INDEXES
+-- =============================================================================
+
+CREATE INDEX IF NOT EXISTS idx_terms_institution
+ON public.academic_terms(institution_id);
+
+CREATE INDEX IF NOT EXISTS idx_terms_session
+ON public.academic_terms(academic_session_id);
+
+CREATE INDEX IF NOT EXISTS idx_terms_current
+ON public.academic_terms(is_current);
+
+CREATE INDEX IF NOT EXISTS idx_terms_type
+ON public.academic_terms(term_type);
+
+-- =============================================================================
+-- UPDATED_AT TRIGGER
+-- =============================================================================
+
+DROP TRIGGER IF EXISTS academic_terms_set_updated_at
+ON public.academic_terms;
+
+CREATE TRIGGER academic_terms_set_updated_at
+BEFORE UPDATE
+ON public.academic_terms
+FOR EACH ROW
+EXECUTE FUNCTION public.set_updated_at();
+
+COMMIT;
+========== 20260716003316_create_academic_offerings.sql ==========
+-- =====================================================
+-- ACADENCE: ACADEMIC SUBJECTS TABLE
+-- Purpose:
+-- Stores subjects/courses taught by institutions
+-- =====================================================
+
+
+create table public.academic_subjects (
+
+    -- Primary identifier
+    id uuid primary key default gen_random_uuid(),
+
+
+    -- Institution ownership
+    institution_id uuid not null
+        references public.institutions(id)
+        on delete cascade,
+
+
+    -- Optional department ownership
+    -- Mainly used for universities
+    department_id uuid
+        references public.departments(id)
+        on delete set null,
+
+
+    -- Subject/Course name
+    -- Examples:
+    -- Mathematics
+    -- CSC101 Introduction to Computing
+    name text not null,
+
+
+    -- Subject code
+    -- Examples:
+    -- MAT101
+    -- CSC101
+    code text not null,
+
+
+    -- Subject type
+    -- Examples:
+    -- core
+    -- elective
+    -- compulsory
+    subject_type text not null default 'core',
+
+
+    -- Credit unit
+    -- Mainly higher education
+    credit_unit integer default 0,
+
+
+    -- Description
+    description text,
+
+
+    -- Status
+    is_active boolean not null default true,
+
+
+    -- Audit fields
+    created_at timestamptz not null default now(),
+
+    updated_at timestamptz not null default now(),
+
+
+
+    -- Prevent duplicate subject codes
+    constraint academic_subjects_code_unique
+        unique(institution_id, code)
+
+);
+
+
+
+-- =====================================================
+-- Updated timestamp trigger
+-- =====================================================
+
+create trigger update_academic_subjects_updated_at
+before update on public.academic_subjects
+for each row
+execute function public.set_updated_at();
+
+
+
+-- =====================================================
+-- Enable RLS
+-- =====================================================
+
+alter table public.academic_subjects enable row level security;
+
+
+
+-- Temporary policy
+-- RBAC replaces this later
+
+create policy "Authenticated users can view academic subjects"
+on public.academic_subjects
+for select
+to authenticated
+using (true);
+========== 20260716012632_create_academic_classes.sql ==========
+-- =====================================================
+-- ACADENCE: STUDENT ACADEMIC PERFORMANCE TABLE
+-- Purpose:
+-- Stores calculated academic performance
+-- GPA, CGPA and overall standing
+-- =====================================================
+
+
+create table public.student_academic_performance (
+
+    id uuid primary key default gen_random_uuid(),
+
+
+    -- Student
+    student_id uuid not null
+        references public.students(id)
+        on delete cascade,
+
+
+    -- Academic session
+    academic_session_id uuid not null
+        references public.academic_sessions(id)
+        on delete cascade,
+
+
+    -- Academic term/semester
+    academic_term_id uuid
+        references public.academic_terms(id)
+        on delete set null,
+
+
+    -- Total registered units
+    total_credit_units integer default 0,
+
+
+    -- Total quality points
+    total_quality_points numeric default 0,
+
+
+    -- Grade Point Average
+    gpa numeric,
+
+
+    -- Cumulative GPA
+    cgpa numeric,
+
+
+    -- Number of courses/subjects
+    total_subjects integer default 0,
+
+
+    -- Academic standing
+    -- Examples:
+    -- excellent
+    -- good_standing
+    -- probation
+    -- failed
+    academic_standing text,
+
+
+    -- Position/ranking
+    position integer,
+
+
+    -- General remarks
+    remarks text,
+
+
+    status text not null default 'draft',
+
+
+    created_at timestamptz not null default now(),
+
+    updated_at timestamptz not null default now(),
+
+
+
+    constraint student_academic_performance_unique
+        unique(
+            student_id,
+            academic_session_id,
+            academic_term_id
+        )
+
+);
+
+
+
+-- =====================================================
+-- Updated timestamp trigger
+-- =====================================================
+
+create trigger update_student_academic_performance_updated_at
+before update on public.student_academic_performance
+for each row
+execute function public.set_updated_at();
+
+
+
+-- =====================================================
+-- Enable RLS
+-- =====================================================
+
+alter table public.student_academic_performance enable row level security;
+
+
+
+-- Temporary policy
+-- RBAC replaces later
+
+create policy "Authenticated users can view academic performance"
+on public.student_academic_performance
+for select
+to authenticated
+using (true);
+-- =====================================================
+-- ACADENCE: ACADEMIC PROGRESSION RULES TABLE
+-- Purpose:
+-- Defines promotion and graduation requirements
+-- =====================================================
+
+
+create table public.academic_progression_rules (
+
+    id uuid primary key default gen_random_uuid(),
+
+
+    -- Institution ownership
+    institution_id uuid not null
+        references public.institutions(id)
+        on delete cascade,
+
+
+    -- Current level
+    from_level_id uuid not null
+        references public.academic_levels(id)
+        on delete cascade,
+
+
+    -- Next level
+    to_level_id uuid
+        references public.academic_levels(id)
+        on delete set null,
+
+
+    -- Minimum average score
+    minimum_average numeric,
+
+
+    -- Minimum GPA
+    minimum_gpa numeric,
+
+
+    -- Minimum credits required
+    minimum_credit_units integer,
+
+
+    -- Maximum failed subjects allowed
+    maximum_failed_subjects integer,
+
+
+    -- Rule type
+    -- promotion
+    -- graduation
+    rule_type text not null default 'promotion',
+
+
+    is_active boolean not null default true,
+
+
+    created_at timestamptz not null default now(),
+
+    updated_at timestamptz not null default now(),
+
+
+
+    constraint progression_rule_unique
+        unique(
+            institution_id,
+            from_level_id,
+            to_level_id,
+            rule_type
+        )
+
+);
+
+
+
+create trigger update_academic_progression_rules_updated_at
+before update on public.academic_progression_rules
+for each row
+execute function public.set_updated_at();
+
+
+
+alter table public.academic_progression_rules enable row level security;
+
+
+
+create policy "Authenticated users can view progression rules"
+on public.academic_progression_rules
+for select
+to authenticated
+using (true);
+========== 20260907011034_security_hardening_academics.sql ==========
+-- ============================================================
+-- ACADENCE SECURITY HARDENING
+-- Academics Tenant Isolation Foundation
+-- Migration: 20260907011034
+-- ============================================================
+
+BEGIN;
+
+-- ------------------------------------------------------------
+-- 1. SECURITY HELPERS
+-- ------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.current_user_id()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+AS $$
+  SELECT auth.uid();
+$$;
+
+-- ------------------------------------------------------------
+-- 2. INSTITUTION ACCESS
+-- ------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.user_has_institution_access(
+  target_institution_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    WHERE ur.user_id = auth.uid()
+      AND ur.institution_id = target_institution_id
+  );
+$$;
+
+-- ------------------------------------------------------------
+-- 3. ENABLE RLS ON CORE ACADEMIC TABLES
+-- ------------------------------------------------------------
+
+ALTER TABLE IF EXISTS public.academic_sessions
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.academic_terms
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.academic_levels
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.academic_classes
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.academic_subjects
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.academic_offerings
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.academic_offering_subjects
+  ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------
+-- 4. REMOVE BROAD AUTHENTICATED POLICIES
+-- ------------------------------------------------------------
+
+DO $$
+DECLARE
+  policy_record RECORD;
+BEGIN
+  FOR policy_record IN
+    SELECT schemaname, tablename, policyname
+    FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename IN (
+        'academic_sessions',
+        'academic_terms',
+        'academic_levels',
+        'academic_classes',
+        'academic_subjects',
+        'academic_offerings',
+        'academic_offering_subjects'
+      )
+      AND (
+        qual = 'true'
+        OR with_check = 'true'
+      )
+  LOOP
+    EXECUTE format(
+      'DROP POLICY IF EXISTS %I ON %I.%I',
+      policy_record.policyname,
+      policy_record.schemaname,
+      policy_record.tablename
+    );
+  END LOOP;
+END
+$$;
+
+-- ------------------------------------------------------------
+-- 5. ACADEMIC SESSIONS
+-- ------------------------------------------------------------
+
+DROP POLICY IF EXISTS "academic_sessions_tenant_access"
+ON public.academic_sessions;
+
+CREATE POLICY "academic_sessions_tenant_access"
+ON public.academic_sessions
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_sessions_tenant_insert"
+ON public.academic_sessions
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_sessions_tenant_update"
+ON public.academic_sessions
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+-- ------------------------------------------------------------
+-- 6. ACADEMIC TERMS
+-- ------------------------------------------------------------
+
+DROP POLICY IF EXISTS "academic_terms_tenant_access"
+ON public.academic_terms;
+
+CREATE POLICY "academic_terms_tenant_access"
+ON public.academic_terms
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_terms_tenant_insert"
+ON public.academic_terms
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_terms_tenant_update"
+ON public.academic_terms
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+-- ------------------------------------------------------------
+-- 7. ACADEMIC LEVELS
+-- ------------------------------------------------------------
+
+DROP POLICY IF EXISTS "academic_levels_tenant_access"
+ON public.academic_levels;
+
+CREATE POLICY "academic_levels_tenant_access"
+ON public.academic_levels
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_levels_tenant_insert"
+ON public.academic_levels
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_levels_tenant_update"
+ON public.academic_levels
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+-- ------------------------------------------------------------
+-- 8. ACADEMIC CLASSES
+-- ------------------------------------------------------------
+
+DROP POLICY IF EXISTS "academic_classes_tenant_access"
+ON public.academic_classes;
+
+CREATE POLICY "academic_classes_tenant_access"
+ON public.academic_classes
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_classes_tenant_insert"
+ON public.academic_classes
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_classes_tenant_update"
+ON public.academic_classes
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+-- ------------------------------------------------------------
+-- 9. ACADEMIC SUBJECTS
+-- ------------------------------------------------------------
+
+DROP POLICY IF EXISTS "academic_subjects_tenant_access"
+ON public.academic_subjects;
+
+CREATE POLICY "academic_subjects_tenant_access"
+ON public.academic_subjects
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_subjects_tenant_insert"
+ON public.academic_subjects
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_subjects_tenant_update"
+ON public.academic_subjects
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+-- ------------------------------------------------------------
+-- 10. ACADEMIC OFFERINGS
+-- ------------------------------------------------------------
+
+DROP POLICY IF EXISTS "academic_offerings_tenant_access"
+ON public.academic_offerings;
+
+CREATE POLICY "academic_offerings_tenant_access"
+ON public.academic_offerings
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_offerings_tenant_insert"
+ON public.academic_offerings
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_offerings_tenant_update"
+ON public.academic_offerings
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+-- ------------------------------------------------------------
+-- 11. ACADEMIC OFFERING SUBJECTS
+-- ------------------------------------------------------------
+
+DROP POLICY IF EXISTS "academic_offering_subjects_tenant_access"
+ON public.academic_offering_subjects;
+
+CREATE POLICY "academic_offering_subjects_tenant_access"
+ON public.academic_offering_subjects
+FOR SELECT
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.academic_offerings ao
+    WHERE ao.id = academic_offering_subjects.academic_offering_id
+      AND public.user_has_institution_access(ao.institution_id)
+  )
+);
+
+CREATE POLICY "academic_offering_subjects_tenant_insert"
+ON public.academic_offering_subjects
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.academic_offerings ao
+    WHERE ao.id = academic_offering_subjects.academic_offering_id
+      AND public.user_has_institution_access(ao.institution_id)
+  )
+);
+
+CREATE POLICY "academic_offering_subjects_tenant_update"
+ON public.academic_offering_subjects
+FOR UPDATE
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.academic_offerings ao
+    WHERE ao.id = academic_offering_subjects.academic_offering_id
+      AND public.user_has_institution_access(ao.institution_id)
+  )
+)
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.academic_offerings ao
+    WHERE ao.id = academic_offering_subjects.academic_offering_id
+      AND public.user_has_institution_access(ao.institution_id)
+  )
+);
+
+COMMIT;
+========== 20260907012242_security_hardening_academics_phase2cd.sql ==========
+BEGIN;
+
+-- ============================================================
+-- ACADENCE SECURITY HARDENING - ACADEMICS PHASE 2A
+-- Tenant isolation for directly mapped academic tables.
+-- ============================================================
+
+-- ------------------------------------------------------------
+-- 1. Ensure RLS is enabled
+-- ------------------------------------------------------------
+
+ALTER TABLE IF EXISTS public.academic_progression_rules
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.assessments
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.departments
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.grading_systems
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.guardians
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.staff
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.grade_scales
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.staff_subject_assignments
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.attendance_sessions
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.attendance_records
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE IF EXISTS public.student_enrollments
+  ENABLE ROW LEVEL SECURITY;
+
+
+-- ------------------------------------------------------------
+-- 2. Remove known broad authenticated SELECT policies
+-- ------------------------------------------------------------
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view progression rules"
+  ON public.academic_progression_rules;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view assessments"
+  ON public.assessments;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view departments"
+  ON public.departments;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view grading systems"
+  ON public.grading_systems;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view guardians"
+  ON public.guardians;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view staff"
+  ON public.staff;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view grade scales"
+  ON public.grade_scales;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view staff subject assignments"
+  ON public.staff_subject_assignments;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view attendance sessions"
+  ON public.attendance_sessions;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view attendance records"
+  ON public.attendance_records;
+
+DROP POLICY IF EXISTS
+  "Authenticated users can view student enrollments"
+  ON public.student_enrollments;
+
+
+-- ------------------------------------------------------------
+-- 3. Direct institution_id tables
+-- ------------------------------------------------------------
+
+CREATE POLICY "academic_progression_rules_tenant_access"
+ON public.academic_progression_rules
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_progression_rules_tenant_insert"
+ON public.academic_progression_rules
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "academic_progression_rules_tenant_update"
+ON public.academic_progression_rules
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+
+CREATE POLICY "assessments_tenant_access"
+ON public.assessments
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "assessments_tenant_insert"
+ON public.assessments
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "assessments_tenant_update"
+ON public.assessments
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+
+CREATE POLICY "departments_tenant_access"
+ON public.departments
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "departments_tenant_insert"
+ON public.departments
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "departments_tenant_update"
+ON public.departments
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+
+CREATE POLICY "grading_systems_tenant_access"
+ON public.grading_systems
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "grading_systems_tenant_insert"
+ON public.grading_systems
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "grading_systems_tenant_update"
+ON public.grading_systems
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+
+CREATE POLICY "guardians_tenant_access"
+ON public.guardians
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "guardians_tenant_insert"
+ON public.guardians
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "guardians_tenant_update"
+ON public.guardians
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+
+CREATE POLICY "staff_tenant_access"
+ON public.staff
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "staff_tenant_insert"
+ON public.staff
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "staff_tenant_update"
+ON public.staff
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+
+-- ------------------------------------------------------------
+-- 4. Grade scales inherit tenant through grading_systems
+-- ------------------------------------------------------------
+
+CREATE POLICY "grade_scales_tenant_access"
+ON public.grade_scales
+FOR SELECT
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.grading_systems gs
+    WHERE gs.id = grade_scales.grading_system_id
+      AND public.user_has_institution_access(gs.institution_id)
+  )
+);
+
+CREATE POLICY "grade_scales_tenant_insert"
+ON public.grade_scales
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.grading_systems gs
+    WHERE gs.id = grade_scales.grading_system_id
+      AND public.user_has_institution_access(gs.institution_id)
+  )
+);
+
+CREATE POLICY "grade_scales_tenant_update"
+ON public.grade_scales
+FOR UPDATE
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.grading_systems gs
+    WHERE gs.id = grade_scales.grading_system_id
+      AND public.user_has_institution_access(gs.institution_id)
+  )
+)
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.grading_systems gs
+    WHERE gs.id = grade_scales.grading_system_id
+      AND public.user_has_institution_access(gs.institution_id)
+  )
+);
+
+
+-- ------------------------------------------------------------
+-- 5. Staff subject assignments inherit tenant through staff
+-- ------------------------------------------------------------
+
+CREATE POLICY "staff_subject_assignments_tenant_access"
+ON public.staff_subject_assignments
+FOR SELECT
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.staff s
+    WHERE s.id = staff_subject_assignments.staff_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+CREATE POLICY "staff_subject_assignments_tenant_insert"
+ON public.staff_subject_assignments
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.staff s
+    WHERE s.id = staff_subject_assignments.staff_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+CREATE POLICY "staff_subject_assignments_tenant_update"
+ON public.staff_subject_assignments
+FOR UPDATE
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.staff s
+    WHERE s.id = staff_subject_assignments.staff_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+)
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.staff s
+    WHERE s.id = staff_subject_assignments.staff_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+
+-- ------------------------------------------------------------
+-- 6. Attendance sessions inherit tenant through staff
+-- ------------------------------------------------------------
+
+CREATE POLICY "attendance_sessions_tenant_access"
+ON public.attendance_sessions
+FOR SELECT
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.staff s
+    WHERE s.id = attendance_sessions.staff_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+CREATE POLICY "attendance_sessions_tenant_insert"
+ON public.attendance_sessions
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.staff s
+    WHERE s.id = attendance_sessions.staff_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+CREATE POLICY "attendance_sessions_tenant_update"
+ON public.attendance_sessions
+FOR UPDATE
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.staff s
+    WHERE s.id = attendance_sessions.staff_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+)
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.staff s
+    WHERE s.id = attendance_sessions.staff_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+
+-- ------------------------------------------------------------
+-- 7. Attendance records inherit tenant through attendance session
+-- ------------------------------------------------------------
+
+CREATE POLICY "attendance_records_tenant_access"
+ON public.attendance_records
+FOR SELECT
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.attendance_sessions ats
+    JOIN public.staff s
+      ON s.id = ats.staff_id
+    WHERE ats.id = attendance_records.attendance_session_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+CREATE POLICY "attendance_records_tenant_insert"
+ON public.attendance_records
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.attendance_sessions ats
+    JOIN public.staff s
+      ON s.id = ats.staff_id
+    WHERE ats.id = attendance_records.attendance_session_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+CREATE POLICY "attendance_records_tenant_update"
+ON public.attendance_records
+FOR UPDATE
+TO authenticated
+USING (
+  EXISTS (
+    SELECT 1
+    FROM public.attendance_sessions ats
+    JOIN public.staff s
+      ON s.id = ats.staff_id
+    WHERE ats.id = attendance_records.attendance_session_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+)
+WITH CHECK (
+  EXISTS (
+    SELECT 1
+    FROM public.attendance_sessions ats
+    JOIN public.staff s
+      ON s.id = ats.staff_id
+    WHERE ats.id = attendance_records.attendance_session_id
+      AND public.user_has_institution_access(s.institution_id)
+  )
+);
+
+
+-- ------------------------------------------------------------
+-- 8. Student enrollments have direct institution_id
+-- ------------------------------------------------------------
+
+CREATE POLICY "student_enrollments_tenant_access"
+ON public.student_enrollments
+FOR SELECT
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "student_enrollments_tenant_insert"
+ON public.student_enrollments
+FOR INSERT
+TO authenticated
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+CREATE POLICY "student_enrollments_tenant_update"
+ON public.student_enrollments
+FOR UPDATE
+TO authenticated
+USING (
+  public.user_has_institution_access(institution_id)
+)
+WITH CHECK (
+  public.user_has_institution_access(institution_id)
+);
+
+COMMIT;

@@ -1,0 +1,539 @@
+========== GIT STATUS ==========
+'git' is not recognized as an internal or external command,
+operable program or batch file.
+'echo.' is not recognized as an internal or external command,
+operable program or batch file.
+========== API ROUTER ==========
+﻿import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+import {
+  badRequest,
+  notFound,
+} from "../_shared/errors.ts";
+
+import { jsonResponse } from "../_shared/response.ts";
+import { requirePermission } from "../_shared/authorization.ts";
+
+import {
+  calculateSubscriptionPrice,
+} from "../_shared/ppp-subscription-pricing.ts";
+
+import { handleStudioRoute } from "./studio.ts";
+
+export interface ApiContext {
+  req: Request;
+  user: {
+    id: string;
+    email?: string;
+  };
+}
+
+type RouteHandler = (
+  context: ApiContext,
+) => Promise<Response>;
+
+function getUserSupabaseClient(req: Request) {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const authorization = req.headers.get("Authorization");
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error("Supabase environment is not configured.");
+  }
+
+  if (!authorization?.startsWith("Bearer ")) {
+    throw badRequest("A valid authorization token is required.");
+  }
+
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+    global: {
+      headers: {
+        Authorization: authorization,
+      },
+    },
+  });
+}
+
+const routes: Record<string, RouteHandler> = {
+  // ===============================================
+  // SHARED ACADENCE API
+  // ===============================================
+
+  "GET /api/v1": async ({ user }) => {
+    return jsonResponse({
+      success: true,
+      service: "ACADENCE API",
+      version: "v1",
+      authenticated: true,
+      user: {
+        id: user.id,
+        email: user.email,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  },
+
+  "GET /api/v1/health": async () => {
+    return jsonResponse({
+      success: true,
+      service: "ACADENCE API",
+      version: "v1",
+      status: "healthy",
+      timestamp: new Date().toISOString(),
+    });
+  },
+
+  // ===============================================
+  // PURCHASING POWER PARITY PRICING
+  // ===============================================
+
+  "GET /api/v1/pricing/ppp": async ({ req }) => {
+    const params = new URL(req.url).searchParams;
+
+    const basePriceText = params.get("base_price_usd");
+    const countryCode = params.get("country_code");
+    const localCurrency = params.get("currency") ?? undefined;
+
+    if (
+      !basePriceText ||
+      !countryCode ||
+      !/^\d+(\.\d+)?$/.test(basePriceText)
+    ) {
+      throw badRequest(
+        "Provide a valid base_price_usd and country_code.",
+      );
+    }
+
+    const basePriceUsd = Number(basePriceText);
+
+    if (
+      !Number.isFinite(basePriceUsd) ||
+      basePriceUsd <= 0
+    ) {
+      throw badRequest(
+        "base_price_usd must be a positive number.",
+      );
+    }
+
+    const result = await calculateSubscriptionPrice({
+      basePriceUsd,
+      countryCode,
+      localCurrency,
+    });
+
+    return jsonResponse({
+      success: true,
+      data: result,
+      timestamp: new Date().toISOString(),
+    });
+  },
+
+  // ===============================================
+  // EXISTING ACADEMICS PERMISSION CHECK
+  // ===============================================
+
+  "GET /api/v1/test/permission": async ({ req, user }) => {
+    const institutionId =
+      new URL(req.url).searchParams.get("institution_id");
+
+    if (!institutionId) {
+      throw badRequest(
+        "institution_id query parameter is required.",
+      );
+    }
+
+    await requirePermission(
+      user.id,
+      institutionId,
+      "academics.read",
+    );
+
+    return jsonResponse({
+      success: true,
+      message: "RBAC permission check passed.",
+      permission: "academics.read",
+      institution_id: institutionId,
+    });
+  },
+
+  // ===============================================
+  // TRIVIA HEALTH
+  // ===============================================
+
+  "GET /api/v1/trivia/health": async ({ user }) => {
+    return jsonResponse({
+      success: true,
+      service: "ACADENCE Trivia",
+      status: "available",
+      authenticated: true,
+      user_id: user.id,
+      timestamp: new Date().toISOString(),
+    });
+  },
+
+  // ===============================================
+  // TRIVIA BOOKSTORE CATALOGUE
+  // ===============================================
+
+  "GET /api/v1/trivia/materials": async ({ req }) => {
+    const params = new URL(req.url).searchParams;
+
+    const limit = Number(params.get("limit") ?? "20");
+    const offset = Number(params.get("offset") ?? "0");
+
+    const search = params.get("search")?.trim();
+    const materialType = params.get("material_type");
+    const accessModel = params.get("access_model");
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw badRequest("limit must be between 1 and 50.");
+    }
+
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw badRequest("offset must be a non-negative integer.");
+    }
+
+    if (search && search.length > 100) {
+      throw badRequest("search cannot exceed 100 characters.");
+    }
+
+    const allowedMaterialTypes = [
+      "book",
+      "ebook",
+      "audiobook",
+      "video",
+      "course_notes",
+      "worksheet",
+      "past_question",
+      "study_guide",
+      "other",
+    ];
+
+    if (
+      materialType &&
+      !allowedMaterialTypes.includes(materialType)
+    ) {
+      throw badRequest("Invalid material_type filter.");
+    }
+
+    const allowedAccessModels = [
+      "free",
+      "one_time",
+      "subscription",
+    ];
+
+    if (
+      accessModel &&
+      !allowedAccessModels.includes(accessModel)
+    ) {
+      throw badRequest("Invalid access_model filter.");
+    }
+
+    const supabase = getUserSupabaseClient(req);
+
+    let query = supabase
+      .from("trivia_materials")
+      .select(
+        [
+          "id",
+          "seller_id",
+          "title",
+          "slug",
+          "description",
+          "material_type",
+          "access_model",
+          "price_amount",
+          "currency",
+          "cover_image_url",
+          "preview_url",
+          "tags",
+          "created_at",
+          "published_at",
+        ].join(","),
+        { count: "exact" },
+      )
+      .eq("status", "published")
+      .order("published_at", {
+        ascending: false,
+        nullsFirst: false,
+      })
+      .range(offset, offset + limit - 1);
+
+    if (search) {
+      query = query.ilike("title", "%" + search + "%");
+    }
+
+    if (materialType) {
+      query = query.eq("material_type", materialType);
+    }
+
+    if (accessModel) {
+      query = query.eq("access_model", accessModel);
+    }
+
+    const { data, error, count } = await query;
+
+    if (error) {
+      console.error(
+        "Trivia catalogue query failed:",
+        error.message,
+      );
+
+      throw new Error("Unable to retrieve bookstore materials.");
+    }
+
+    const materials = data ?? [];
+    const total = count ?? 0;
+
+    return jsonResponse({
+      success: true,
+      service: "ACADENCE Trivia",
+      data: materials,
+      pagination: {
+        total,
+        limit,
+        offset,
+        returned: materials.length,
+        has_more: offset + materials.length < total,
+      },
+      filters: {
+        search: search ?? null,
+        material_type: materialType ?? null,
+        access_model: accessModel ?? null,
+      },
+      timestamp: new Date().toISOString(),
+    });
+  },
+
+  // ===============================================
+  // TRIVIA DIGITAL LIBRARY
+  // ===============================================
+
+  "GET /api/v1/trivia/my-materials": async ({ req, user }) => {
+    const supabase = getUserSupabaseClient(req);
+
+    const { data, error } = await supabase
+      .from("trivia_library_items")
+      .select(
+        [
+          "id",
+          "user_id",
+          "material_id",
+          "purchase_id",
+          "access_reason",
+          "granted_at",
+          "expires_at",
+          "revoked_at",
+        ].join(","),
+      )
+      .eq("user_id", user.id)
+      .is("revoked_at", null)
+      .order("granted_at", {
+        ascending: false,
+      });
+
+    if (error) {
+      console.error(
+        "Trivia library query failed:",
+        error.message,
+      );
+
+      throw new Error("Unable to retrieve your Trivia library.");
+    }
+
+    const now = Date.now();
+
+    // Validate the result shape and expiration field instead of
+    // asserting an unsupported generated row type.
+    const rawItems: unknown = data ?? [];
+    const libraryItems: Array<Record<string, unknown>> =
+      Array.isArray(rawItems)
+        ? rawItems.filter(
+            (item: unknown): item is Record<string, unknown> =>
+              typeof item === "object" &&
+              item !== null &&
+              !Array.isArray(item),
+          )
+        : [];
+
+    const activeItems = libraryItems.filter((item) => {
+      const expiresAt = item.expires_at;
+
+      if (expiresAt === null || expiresAt === undefined) {
+        return true;
+      }
+
+      if (typeof expiresAt !== "string") {
+        return false;
+      }
+
+      const expirationTime = Date.parse(expiresAt);
+      return Number.isFinite(expirationTime) && expirationTime > now;
+    });
+
+    return jsonResponse({
+      success: true,
+      service: "ACADENCE Trivia",
+      data: activeItems,
+      count: activeItems.length,
+      timestamp: new Date().toISOString(),
+    });
+  },
+};
+
+export async function routeRequest(
+  context: ApiContext,
+): Promise<Response> {
+  const url = new URL(context.req.url);
+
+  const path = url.pathname
+    .replace(/^\/functions\/v1\/api/, "")
+    .replace(/\/+$/, "") || "/";
+
+  // Dispatch Studio requests before checking the existing route registry.
+  const studioResponse = await handleStudioRoute(context);
+
+  if (studioResponse) {
+    return studioResponse;
+  }
+
+  const key = context.req.method + " " + path;
+  const handler = routes[key];
+
+  if (!handler) {
+    throw notFound(
+      "API route not found: " +
+        context.req.method + " " + path,
+    );
+  }
+
+  return handler(context);
+}
+'echo.' is not recognized as an internal or external command,
+operable program or batch file.
+========== API DIRECTORY ==========
+.npmrc
+deno.json
+index.ts
+router.ts
+studio.ts
+'echo.' is not recognized as an internal or external command,
+operable program or batch file.
+========== ARCADE AND AI FILES ==========
+'echo.' is not recognized as an internal or external command,
+operable program or batch file.
+========== PACKAGE CONFIGURATION ==========
+No root package.json
+'echo.' is not recognized as an internal or external command,
+operable program or batch file.
+========== RECENT MIGRATION FILES ==========
+20261010230000_nest_student_matriculation_enrollment.sql
+20261010205841_nest_admissions_onboarding_integration.sql
+20261010205546_nest_lifecycle_integration_foundation.sql
+20261010204922_nest_security_and_integration_hardening.sql
+20261010203102_nest_requirements_document_workflow.sql
+20261010202654_nest_international_mobility_foundation.sql
+20261010201409_nest_admissions_rls_hardening.sql
+20261010050301_studio_connection_verification_foundation.sql
+20261010050025_studio_product_registry_alignment.sql
+20261010045113_studio_product_connection_management.sql
+20261010044857_studio_integration_security_foundation.sql
+20261010033713_studio_product_integration_foundation.sql
+20261010033343_studio_progress_completion_certificates.sql
+20261010033220_studio_learner_access_lifecycle.sql
+20261010033037_studio_payment_entitlements.sql
+20261010032924_studio_offering_publication_enrolment.sql
+20261010032813_studio_invitation_lifecycle.sql
+20261010032658_studio_membership_management.sql
+20261010032554_studio_invitation_workflows.sql
+20261010032503_studio_offering_packages_rpc.sql
+20261010032244_studio_offering_creation_rpc.sql
+20261010032131_studio_workspace_creation_rpc.sql
+20261010020000_trivia_backend_completion.sql
+20261010014348_studio_foundation.sql
+20261010000100_trivia_foundation.sql
+20260907014240_security_helpers_hardening.sql
+20260907013205_security_hardening_academics_phase2b.sql
+20260907012242_security_hardening_academics_phase2cd.sql
+20260907011034_security_hardening_academics.sql
+20260906135808_web_services_security_foundation.sql
+20260906135303_web_services_foundation.sql
+20260906134956_integration_platform_foundation.sql
+20260906134707_verify_database_foundation.sql
+20260906134402_assess_database_foundation.sql
+20260906133927_learn_assessments_analytics.sql
+20260906133624_learn_collaboration_engagement.sql
+20260906133246_learn_interactive_learning.sql
+20260906132942_learn_database_foundation.sql
+20260906132546_arcade_gateway_foundation_fix.sql
+20260906132125_arcade_gateway_foundation.sql
+20260906131800_arcade_ai_foundation.sql
+20260906130113_platform_products_entitlements.sql
+20260906123127_security_rls_phase1_implementation.sql
+20260719224516_security_rls_phase1.sql
+20260719223306_improve_core_database_utilities.sql
+20260716141354_core_database_utilities.sql
+20260716140624_inventory_asset_module.sql
+20260716135757_hostel_module.sql
+20260716125112_transport_module.sql
+20260716122807_library_module.sql
+20260716122125_communication_module.sql
+20260716121754_add_setting_definitions.sql
+20260716115652_finance_transactions.sql
+20260716115016_invoices.sql
+20260716114837_student_fee_assignments.sql
+20260716114624_fee_structure_items.sql
+20260716114423_fee_structures.sql
+20260716114208_fee_categories.sql
+20260716114017_enrollment_records.sql
+20260716113750_student_onboarding.sql
+20260716113432_admission_offers.sql
+20260716113209_admission_decisions.sql
+20260716085047_application_documents.sql
+20260716084540_applications.sql
+20260716083855_applicants.sql
+20260716083525_admission_cycles.sql
+20260716082941_class_schedules.sql
+20260716082516_timetable_periods.sql
+20260716081526_learning_sessions.sql
+20260716081219_learning_locations.sql
+20260716022740_create_student_progressions.sql
+20260716022335_create_academic_progression_rules.sql
+20260716021049_create_student_academic_performance.sql
+20260716020344_create_student_transcript_records.sql
+20260716020059_create_student_result_summaries.sql
+20260716015816_create_student_results.sql
+20260716015525_create_student_assessment_scores.sql
+20260716015235_create_assessments.sql
+20260716014920_create_grade_scales.sql
+20260716014638_create_grading_systems.sql
+20260716014218_create_attendance_records.sql
+20260716013343_create_attendance_sessions.sql
+20260716012939_create_student_class_enrollments.sql
+20260716012632_create_academic_classes.sql
+20260716012322_create_staff_subject_assignments.sql
+20260716012030_create_staff.sql
+20260716011719_create_student_guardians.sql
+20260716011422_create_guardians.sql
+20260716011121_create_student_enrollments.sql
+20260716010544_create_students.sql
+20260716004800_create_academic_offering_subjects.sql
+20260716003632_create_academic_subjects.sql
+20260716003316_create_academic_offerings.sql
+20260716002658_create_academic_levels.sql
+20260716002308_add_institution_type_reference.sql
+20260716002213_add_institution_types.sql
+20260716001346_create_departments.sql
+20260716000458_faculties.sql
+20260716000041_academic_terms.sql
+20260715234826_academic_sessions.sql
+20260715234032_campuses.sql
+20260715232423_restore_set_updated_at.sql
+20260715231937_institutions.sql
+20260715230809_improve_roles.sql
+20260715225812_rbac.sql
+20260715182213_initial_foundation.sql
