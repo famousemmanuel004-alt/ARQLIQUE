@@ -9,7 +9,7 @@ import {
 import InstitutionGatewayPage from "./pages/InstitutionGatewayPage";
 import ArqliquepayPage from "./pages/ArqliquepayPage";
 import TrailerPage from "./pages/TrailerPage";
-
+import AboutPage from "./pages/AboutPage";
 import TriviaPage from "./pages/TriviaPage";
 import StudioInvitationAcceptPage from "./pages/StudioInvitationAcceptPage";
 import ArcadePage from "./pages/ArcadePage";
@@ -19,6 +19,8 @@ import AssessPage from "./pages/AssessPage";
 import VerifyPage from "./pages/VerifyPage";
 import NestPage from "./pages/NestPage";
 import StudioPage from "./pages/StudioPage";
+
+import DownloadPage from "./pages/DownloadPage";
 import TehraPage from "./pages/TehraPage";
 import WebServicesPage from "./pages/WebServicesPage";
 import WebIntegrationPage from "./pages/WebIntegrationPage";
@@ -1194,6 +1196,20 @@ function App() {
     }
   }
 
+
+  const isDownloadRoute =
+  window.location.pathname.replace(/\/+$/, "") === "/download";
+
+if (isDownloadRoute) {
+  return <DownloadPage />;
+}
+
+
+const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
+
+if (currentPath === "/about") {
+  return <AboutPage />;
+}
   // ---------------------------------------------------------
   // AUTHENTICATION ROUTES
   // ---------------------------------------------------------
